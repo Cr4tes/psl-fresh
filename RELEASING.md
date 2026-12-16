@@ -10,9 +10,9 @@ Nothing has been released. The repository is private and there are no tags.
 
 That is accurate, not modest: the language server is verified over a raw LSP
 pipe but several features have never been exercised through the editor UI, and
-one whole class of behaviour (diagnostics refreshing on edit) is blocked on an
-upstream Fresh defect. See the README's **Status** section for the per-item
-breakdown. Call it **0.1.0-pre** internally if a version string is needed.
+diagnostics do not refresh while editing. See the README's **Status** section
+for the per-item breakdown. Call it **0.1.0-pre** internally if a version
+string is needed.
 
 ## Versioning
 
@@ -52,7 +52,7 @@ rest is mechanics.
 Each release gets a short note with three sections, in this order:
 
 - **Works** — what was actually exercised in the editor.
-- **Known broken** — upstream limitations users will hit, with the issue link.
+- **Known broken** — limitations users will hit, and what to do about each.
 - **Not yet tested** — honest holds, not silence.
 
 The third section is the one people skip. Keep it. A user who finds an untested
@@ -64,10 +64,10 @@ the rest.
 Going public is a decision, not a drift. It should happen when at least one of
 these is true:
 
-- The Fresh `didChange` defect (#4002) is fixed or worked around, so the pack
-  delivers correct diagnostics in normal editing. **This is the strongest
-  candidate** — publishing an editor extension whose errors go stale mid-edit
-  invites exactly the bug reports the README already documents.
+- Editing refreshes diagnostics, so the pack is usable for normal typed-then-check
+  work rather than open-then-restart. **This is the strongest candidate** —
+  publishing an editor extension whose errors go stale mid-edit invites exactly
+  the bug reports the README already documents.
 - The grammar is good enough that someone other than the author would
   realistically daily-drive it.
 - Someone asks for it because they want to use it.
@@ -77,8 +77,8 @@ these is true:
 When the decision is made, in order:
 
 1. **Re-run the secrets scan over the whole tree**, not just the files touched
-   in a given change. ING tooling was the original context; confirm no internal
-   hostnames, addresses, or credentials leaked into docs or test fixtures.
+   in a given change. Confirm no internal hostnames, addresses, or credentials
+   leaked into docs or test fixtures.
 2. **Confirm licence compatibility.** Root is MIT; the PSL grammar is an MIT
    port with attribution preserved in `packages/psl/grammars/LICENSE` and the
    root `LICENSE`. The MUMPS grammar is original.
@@ -93,9 +93,3 @@ When the decision is made, in order:
 6. **Tag `v0.1.0`** on the commit that flips visibility, and write the first
    release note with the three-section format above.
 7. **Flip visibility to public**, then announce. Not before.
-
-## What open-sourcing does not change
-
-The `psl-zed` host-command layer stays separate and stays private. This repo is
-a client of it, never a copy, and the MRPC121 integration is not built. Nothing
-in this repository's history should ever be amended to add it.
