@@ -1,0 +1,58 @@
+name: Feature request
+description: Suggest a language feature, command, or packaging improvement
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The README's **Stubbed / absent** section lists what is deliberately not
+        built yet — snippets, host commands, cross-file features, formatting.
+        Those are known gaps; a request there is a vote, not a surprise.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Highlighting / grammar (PSL)
+        - Highlighting / grammar (MUMPS)
+        - Language server (hover, definition, completion, symbols)
+        - Diagnostics / linter
+        - Installation / packaging
+        - Documentation
+        - Host commands (send / compile / run)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow that is awkward or impossible today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: |
+        Including: does the VSCode extension do this? If so, how does the
+        behaviour look there? That is the reference implementation.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I checked the README's Stubbed / absent section.
+          required: true
+        - label: I searched existing issues for this request.
+          required: true

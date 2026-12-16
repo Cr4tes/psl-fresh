@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Lockfiles: the runtime postinstall (scripts/fix-linter-esm.js) mutates
+# dependency source, so a lockfile pins a tree that is no longer what runs.
+*.lock
+package-lock.json
+
+# Editor / OS noise
+*.pid
+*.swp
+.DS_Store
+
+# Local scratch
+*.local

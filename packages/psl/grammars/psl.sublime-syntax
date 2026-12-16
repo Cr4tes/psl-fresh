@@ -1,0 +1,391 @@
+%YAML 1.2
+---
+# Profile Scripting Language (PSL) syntax highlighting.
+#
+# Converted by hand from the TextMate grammar in ing-bank/vscode-psl
+# (syntaxes/psl.tmLanguage.json, MIT). Every `repository` entry and its
+# ordering are preserved; `captures` are expanded to the Sublime
+# `captures` form, and nested `patterns` inside captures are kept.
+#
+# Fresh (syntect) supports a subset of Sublime syntax. This grammar uses
+# only `match`, `begin`/`end` and in-file `include`, with no `extends`
+# and no external package references, so it loads without a core change.
+name: Profile Scripting Language
+scope: source.psl
+version: 2
+
+file_extensions:
+  - PROC
+  - PSL
+  - psl
+
+# Narrow to files that look like PSL, so a `.PROC` in an unrelated
+# project does not get PSL highlighting by accident.
+first_line_match: '^(#PACKAGE|#CLASSDEF)|^(\\s+)?(public|private|protected)\\s'
+
+contexts:
+  main:
+    - include: comments
+    - include: accept-directive
+    - include: classdef-directive
+    - include: if-directive
+    - include: optimize-directive
+    - include: option-directive
+    - include: package-directive
+    - include: propertydef-directive
+    - include: warn-directive
+    - include: other-directive
+    - include: method-declaration
+    - include: label-declaration
+    - include: statements
+    - include: literals
+    - include: special-constructs
+    - include: operators
+    - include: modifiers
+    - include: name-in-context
+
+  accept-directive:
+    - match: '^\s+(#ACCEPT)(.*)'
+      captures:
+        1: constant.language.codegeneratorDirective.accept.psl
+        2: comment.inline.psl
+
+  class-names:
+    - include: psl-language-class
+    - match: '[%A-Za-z][A-Za-z0-9]*'
+      scope: entity.name.class.psl
+
+  classdef-directive:
+    - match: '^\s+(#CLASSDEF)(\s+)(.*)'
+      captures:
+        1: constant.language.classdef.psl
+        3:
+          - match: '(extends|delimiter)'
+            scope: keyword.other.classdef.psl
+          - match: '\b(public)\b'
+            scope: storage.modifier.visibility.psl
+          - include: class-names
+
+  comments:
+    - include: comments-section-marker-block
+    - include: comments-section-marker
+    - include: comments-inline-m
+    - include: comments-inline-psl
+    - include: comments-psldoc
+    - include: comments-block
+
+  comments-section-marker:
+    - match: '^----------'
+      scope: comment.batch.section comment.line
+      push:
+        - meta_scope: comment.batch.section
+        - match: '------ Section marker'
+          pop: true
+        - match: '\w+'
+          scope: entity.name.function.psl
+
+  comments-section-marker-block:
+    - match: '^---------- REVHIST ------ Section marker'
+      scope: comment.batch.section
+      push:
+        - meta_scope: comment.batch.section
+        - match: '^---------- OPEN\s+------ Section marker'
+          pop: true
+        - include: doc-params
+        - include: todo
+
+  comments-block:
+    - match: '/\*'
+      scope: punctuation.definition.comment.psl
+      push:
+        - meta_scope: comment.block.psl
+        - match: '\*/'
+          scope: punctuation.definition.comment.psl
+          pop: true
+        - include: doc-params
+        - include: todo
+
+  comments-inline-m:
+    - match: ';'
+      scope: punctuation.definition.comment.psl
+      push:
+        - meta_scope: comment.line.semicolon.psl
+        - match: '$'
+          pop: true
+        - include: doc-params
+        - include: todo
+
+  comments-inline-psl:
+    - match: '//'
+      scope: punctuation.definition.comment.psl
+      push:
+        - meta_scope: comment.line.double-slash.psl
+        - match: '$'
+          pop: true
+        - include: doc-params
+        - include: todo
+
+  comments-psldoc:
+    - match: '/\* *DOC *'
+      scope: punctuation.definition.comment.psl
+      push:
+        - meta_scope: comment.block.documentation.psl
+        - match: '(\*\* *ENDDOC *\*/|\*/)'
+          scope: punctuation.definition.comment.psl
+          pop: true
+        - include: comments-inline-m
+        - include: comments-inline-psl
+        - include: doc-params
+        - include: todo
+
+  doc-params:
+    - match: '(@(args|param|publicnew|public|throws?))(\s*)([A-Za-z\-0-9%_\.]+)'
+      captures:
+        1: markup.heading.jsdoc
+        4: variable.other.jsdoc
+    - match: '@created|@return|@when?'
+      scope: markup.heading.jsdoc
+
+  formal-parameter:
+    - meta_scope: meta.function.formal-parameter.psl
+    - match: '(\s*)(req\s+ret\s+|req\s+noret\s+|req\s+|ret\s+|noret\s+)?([%A-Za-z][A-Za-z0-9]*\s+)?([%A-Za-z][A-Za-z0-9]*)(\((,?\s*([%A-Za-z][A-Za-z0-9]*)?\s*)*\))?'
+      captures:
+        2: storage.modifier.formal-argument.psl
+        3: entity.name.class.psl
+        4: variable.parameter.psl
+        5: entity.name.class.psl
+        6: entity.name.class.psl
+
+  if-directive:
+    - match: '^\s+(#IF|#ELSEIF)\b(.*)'
+      captures:
+        1: constant.language.codeGeneratorDirective.psl
+        2:
+          - include: statements
+          - include: literals
+          - include: special-constructs
+          - include: operators
+          - include: name-in-context
+          - include: comments-inline-m
+          - include: comments-inline-psl
+
+  label-declaration:
+    - match: '^((([%A-Za-z][A-Za-z0-9]*)\s+)?)([0-9]+|[%A-Za-z][A-Za-z0-9]*)(.*)'
+      scope: meta.function.label.psl
+      captures:
+        2:
+          - include: modifiers
+          - match: '[%A-Za-z][A-Za-z0-9]*'
+            scope: entity.name.function.psl
+        4: entity.name.function.psl
+        5:
+          - include: statements
+          - include: literals
+          - include: special-constructs
+          - include: operators
+          - include: name-in-context
+          - include: comments-inline-m
+          - include: comments-inline-psl
+
+  literals:
+    - match: '(?:\b|(?<=_))[0-9]*\.[0-9]+(?=\b|_)'
+      scope: constant.numeric.decimal.psl
+    - match: '(?:\b|(?<=_))[0-9]+(?=\b|_)'
+      scope: constant.numeric.integer.psl
+    - include: strings
+
+  method-declaration:
+    - match: '^(((([%A-Za-z][A-Za-z0-9]*)\s+)*)([%A-Za-z][A-Za-z0-9]*)\s+)*([%A-Za-z][A-Za-z0-9]*)\('
+      captures:
+        2:
+          - include: modifiers
+        5:
+          - include: modifiers
+          - include: class-names
+        6: entity.name.function.psl
+      push:
+        - meta_scope: meta.function.method.psl
+        - match: '\)'
+          pop: true
+        - include: formal-parameter
+        - include: comments-inline-psl
+
+  modifiers:
+    - match: '\b(final|literal|readonly|static)\b'
+      scope: storage.modifier.psl
+    - match: '\b(public|protected|private)\b'
+      scope: storage.modifier.visibility.psl
+
+  name-in-context:
+    # `$$name` is a method name.
+    - match: '\$\$([%A-Za-z][A-Za-z0-9]*)'
+      scope: entity.name.function.psl
+    # `$select(` is a PSL language function.
+    - match: '(\$select)(?=\()'
+      scope: support.function.psl
+    # `.name(` is a method name (or tree property).
+    - match: '(\.[%A-Za-z][A-Za-z0-9]*)(?=\()'
+      scope: entity.name.function.psl
+    # `.name` is a property name; must follow the method check above.
+    - match: '(\.[%A-Za-z][A-Za-z0-9]*)'
+      scope: variable.other.propertydef.psl
+    # `^routine` is a class name.
+    - match: '(\^[%A-Za-z][A-Za-z0-9]*)'
+      scope: entity.name.class.psl
+    - include: psl-language-class
+    # `name.` is an instance variable (or class in static context).
+    - match: '([%A-Za-z][A-Za-z0-9]*)(?=\.)'
+      scope: variable.other.instanceOrStatic.psl
+    # `name^` is a method name.
+    - match: '([%A-Za-z][A-Za-z0-9]*)(?=\^)'
+      scope: entity.name.function.psl
+    - match: '\bret\s+'
+      scope: storage.modifier.actual-list.psl
+    # Fallback: treat as a PSL/M name.
+    - match: '[%A-Za-z][A-Za-z0-9]*'
+      scope: entity.name.unknown.psl
+
+  operators:
+    - match: '\_|\+|\-|\*|\/|\\\\|\#|\<|\=|\>|\!|\&|\?|''|(\b(or|and|not)\b)'
+      scope: keyword.operator.psl
+
+  optimize-directive:
+    - match: '^\s+(#OPTIMIZE)(\s+)(.*)'
+      captures:
+        1: constant.language.codeGeneratorDirective.optimize.psl
+        3:
+          - include: optimize-keywords
+          - match: '(ON|OFF)'
+            scope: constant.language.psl
+
+  optimize-keywords:
+    - match: '(CUVARLITERAL|OBJECTS)'
+      scope: keyword.other.optimize.psl
+    - match: '(FUNCTIONS)'
+      scope: invalid.keyword.other.optimize.psl
+
+  option-directive:
+    - match: '^\s+(#OPTION)(\s+)(.*)'
+      captures:
+        1: constant.language.codeGeneratorDirective.option.psl
+        3:
+          - include: option-keywords
+          - match: '(ON|OFF)'
+            scope: constant.language.psl
+
+  option-keywords:
+    - match: '(IncludePSL|ResultClass)'
+      scope: keyword.other.option-keyword.psl
+    - match: '(\\$GetEFD|AutoPublicERRM|nolink)'
+      scope: invalid.keyword.other.option-keyword.psl
+
+  other-directive:
+    - match: '^\s+(#BYPASS|#ELSE|#END|#ENDBYPASS|#ENDIF)\b(.*)'
+      captures:
+        1: constant.language.codeGeneratorDirective.psl
+        2: comment.inline.psl
+
+  package-directive:
+    - match: '^\s+(#PACKAGE)(\s+)([A-Za-z][A-Za-z0-9]*)(\.[A-Za-z][A-Za-z0-9]*)*'
+      captures:
+        1: constant.language.codeGeneratorDirective.package.psl
+        3: entity.name.rootPackage.psl
+        4: entity.name.subPackage.psl
+
+  propertydef-directive:
+    - match: '^\s+(#PROPERTYDEF)(\s+)([%A-Za-z][A-Za-z0-9]*)(.*)'
+      captures:
+        1: constant.language.propertydef.psl
+        3: entity.name.other.property.psl
+        4:
+          - match: '(class|node|position)'
+            scope: keyword.other.propertydef.psl
+          - include: modifiers
+          - include: special-constructs
+          - include: literals
+          - include: class-names
+
+  psl-language-class:
+    - match: '(?:\b|(?<=_))(void|Boolean|ByteString|Class|Column|Date|Db|DbSet|Error|Host|Integer|IO|List|Number|Object|Primitive|PSL|PslColumnChange|PslJsonObject|Reference|ResultSet|Row|RowSet|Runtime|String|Time|DbsMakerCheckerDlgt|FwkAuthenticate|FwkHostSTF|FwkRestriction|FwkRestrictionOvr|PslDateDlgt|PslMapDlgt|PslMapPathsDlgt|PslNumberDlgt|DBARCHIVE|DbsFunc|DbsFuncUcls|DbsValueDescriptions|FwkErrorLogger|FwkErrorLogReport|FwkEvent|FwkInstCompile|FwkInstTypeInterface|FwkMessage|FwkNotification|FwkStringUtil|PbsPjiCore|PbsPjiProxyVerify|PslMap|PslMapPaths|PslUtAssert|PslUtTestCase|PslUtTestCase4Pbs|PslUtTestSuite|PslUtTestResult|PslUtPbsInterface|Record[A-Za-z0-9]*)(?=\b|_)'
+      scope: support.class.language.psl
+
+  special-constructs:
+    - match: '(?:\b|(?<=_))(true|false)(?=\b|_)'
+      scope: constant.language.psl
+    - match: '(%ModuleName|%ProcessID|%UserDirectory|%UserName)'
+      scope: constant.language.systemkeyword.psl
+    - match: '(%CurrentDate|%CurrentTime)'
+      scope: variable.language.systemkeyword.readonly.psl
+    - match: '(%BatchExit|%BatchRestart|%CompanyName|%EffectiveDate|%Identifier|%ProcessMode|%SessionID|%SystemCurrency|%SystemDate|%UserClass|%UserID|%UserStation)'
+      scope: variable.language.systemkeyword.readwrite.psl
+    - match: '(?:\b|(?<=_))(this|super)(?=\b|_)'
+      scope: variable.language.psl
+
+  statements:
+    - match: '\s+(type\s+)(static\s+)([%A-Za-z][A-Za-z0-9]*)'
+      captures:
+        1: keyword.other.declaration.static.psl
+        2: storage.modifier.scope.psl
+        3: entity.name.class.psl
+    - match: '\s+(type\s*)(public\s+new\s*|public\s*)?([%A-Za-z][A-Za-z0-9]*\s+)([%A-Za-z][A-Za-z0-9]*(\((,?\s*([%A-Za-z][A-Za-z0-9]*)\s*)*\)))'
+      captures:
+        1: keyword.other.declaration.tree.psl
+        2: storage.modifier.scope.psl
+        3: entity.name.class.psl
+        4: variable.other.psl
+        5: entity.name.class.psl
+        6: entity.name.class.psl
+    - match: '\s+(type\s+)(public\s+new\s+|public\s+|literal\s+)?([%A-Za-z][A-Za-z0-9]*\s+)([%A-Za-z][A-Za-z0-9]*)(\((\s*,?\s*)*\))'
+      captures:
+        1: keyword.other.declaration.other.psl
+        2: storage.modifier.scope.psl
+        3: entity.name.class.psl
+        4: variable.other.psl
+        5: storage.modifier.deprecated.psl
+    - match: '\s+(type\s+)(public\s+new\s+|public\s+|literal\s+)?([%A-Za-z][A-Za-z0-9]*\s+)([%A-Za-z][A-Za-z0-9]*)(((\s*,)\s*[%A-Za-z][A-Za-z0-9]*)*)'
+      captures:
+        1: keyword.other.declaration.other.psl
+        2: storage.modifier.scope.psl
+        3: entity.name.class.psl
+        4: variable.other.psl
+        5: variable.other.psl
+    - match: '\b(?<!\.)(catch|do|else|for|if|job|quit|return|throw|while)\b'
+      scope: keyword.control.statement.psl
+    - match: '\b(?<!\.)(halt|hang|kill|lock|set|unlock)\b'
+      scope: keyword.other.statement.psl
+    - match: '\b(?<!\.)(close|open|read|use|write)\b'
+      scope: invalid.deprecated.statement.psl
+
+  strings:
+    - match: '"'
+      scope: punctuation.definition.string.begin.psl
+      push:
+        - meta_scope: string.quoted.double.psl
+        - match: '"'
+          scope: punctuation.definition.string.end.psl
+          pop: true
+
+  todo:
+    - match: '\bTODO\b'
+      scope: variable.other.jsdoc
+      push:
+        - meta_scope: variable.other.jsdoc
+        - match: '(?=$|\*/|/\*|//)'
+          pop: true
+        - match: '@\w+'
+          scope: storage.type.class.jsdoc
+
+  warn-directive:
+    - match: '^\s+(#INFO|#WARN)(\s+)(.*)'
+      captures:
+        1: constant.language.codeGeneratorDirective.psl
+        3:
+          - include: warn-group
+          - match: '(ON|OFF)'
+            scope: constant.language.psl
+
+  warn-group:
+    - match: '(ACCESS|BYPASS|DATABASE|DEAD|DEPRECATED|FUNCTION|GLOBAL|LENGTH|MISMATCH|PRECEDENCE|READ|RECEXISTS|SCOPE|SYNTAX|SYSVAR)'
+      scope: keyword.other.warnGroup.psl
+    - match: '(DYNAMIC|XECUTE)'
+      scope: invalid.keyword.warnGroup.security.psl

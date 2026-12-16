@@ -1,0 +1,93 @@
+name: Bug report
+description: Something in the PSL or MUMPS pack does not behave as documented
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, please check the README's **Status** section — several
+        behaviours that look like bugs are known upstream limitations of Fresh
+        itself (e.g. diagnostics not refreshing while you edit). Those are
+        documented, not fixable here.
+
+  - type: dropdown
+    id: pack
+    attributes:
+      label: Which pack?
+      options:
+        - PSL (`packages/psl`)
+        - MUMPS (`packages/mumps`)
+        - Language server (`lsp/`)
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: |
+        The smallest file that shows the problem, plus the exact commands.
+        A minimal snippet beats a description every time.
+      placeholder: |
+        1. fresh /path/to/sample.PROC
+        2. Status bar reads Objective-C++
+        3. Expected: Profile Scripting Language
+    validations:
+      required: true
+
+  - type: input
+    id: fresh-version
+    attributes:
+      label: Fresh version
+      description: Output of `fresh --version`.
+      placeholder: v0.5.11 (commit d2b060a)
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS and desktop session
+      placeholder: Fedora 43, GNOME on Wayland
+    validations:
+      required: true
+
+  - type: textarea
+    id: statusbar
+    attributes:
+      label: Status bar language
+      description: |
+        The language Fresh shows in the status bar when the problem occurs.
+        This is the single most useful diagnostic — a wrong name here means the
+        grammar did not claim the extension at all.
+      placeholder: MUMPS
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: |
+        From `~/.local/state/fresh/logs/fresh-server-<pid>.log`.
+        Strip anything private before pasting.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmations
+      options:
+        - label: I read the README's Status section and this is not a documented limitation.
+          required: true
+        - label: I searched existing issues for this problem.
+          required: true

@@ -1,0 +1,16 @@
+{
+  "name": "psl-fresh-lsp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dependencies for the PSL language server used by the Fresh PSL package.",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "postinstall": "node scripts/fix-linter-esm.js"
+  },
+  "dependencies": {
+    "@profile-psl/psl-parser": "0.1.0",
+    "@profile-psl/psl-linter": "2.1.0"
+  },
+  "license": "MIT"
+}

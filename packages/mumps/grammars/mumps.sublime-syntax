@@ -1,0 +1,67 @@
+%YAML 1.2
+---
+# MUMPS (ANSI X11.1 / GT.M / IRIS) syntax definition.
+name: MUMPS
+scope: source.mumps
+version: 1
+file_extensions:
+  - m
+  - mac
+  - int
+  - mumps
+
+first_line_match: '^(?i:[\w%]+)[ \t]*;'
+
+contexts:
+  main:
+    - include: comment
+    - include: label
+    - include: command
+    - include: intrinsic
+    - include: global
+    - include: string
+    - include: number
+    - include: format
+
+  comment:
+    - match: ';.*$'
+      scope: comment.line.semicolon.mumps
+
+  label:
+    - match: '^[ \t]*([A-Za-z%][\w%]*)(?=[ \t(]|$)'
+      scope: entity.name.function.mumps
+
+  command:
+    - match: '(?i)\b(BREAK|CLOSE|DO|ELSE|FOR|GOTO|HALT|HANG|IF|JOB|KILL|LOCK|MERGE|NEW|OPEN|QUIT|READ|SET|TSTART|TCOMMIT|TROLLBACK|USE|VIEW|WRITE|XECUTE)\b'
+      scope: keyword.control.mumps
+
+  intrinsic:
+    - match: '\$(?i)(HOROLOG|JOB|TLEVEL|TEST|TEXT|X|Y|Z[A-Z]|[A-F])\b'
+      scope: variable.language.mumps
+    - match: '\$(?i)(ASCII|CHAR|DATA|EXTRACT|FIND|FNUMBER|GET|INCREMENT|JUSTIFY|LENGTH|NAME|NEXT|ORDER|PIECE|QLENGTH|QSUBSCRIPT|QUERY|RANDOM|REVERSE|SELECT|STACK|TRANSLATE|VIEW)\b'
+      scope: support.function.mumps
+
+  global:
+    - match: '\^[A-Za-z%][\w%]*'
+      scope: variable.other.global.mumps
+
+  string:
+    - match: '"'
+      scope: punctuation.definition.string.begin.mumps
+      push: string_body
+
+  string_body:
+    - meta_scope: string.quoted.double.mumps
+    - match: '""'
+      scope: constant.character.escape.mumps
+    - match: '"'
+      scope: punctuation.definition.string.end.mumps
+      pop: true
+
+  number:
+    - match: '(?<![\w%$.])\d+(\.\d+)?'
+      scope: constant.numeric.mumps
+
+  format:
+    - match: '!|#'
+      scope: constant.character.format.mumps

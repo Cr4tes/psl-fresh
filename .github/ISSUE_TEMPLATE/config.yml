@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or usage help
+    url: https://github.com/Cr4tes/psl-fresh/discussions
+    about: Ask how to install, configure, or use the pack.
