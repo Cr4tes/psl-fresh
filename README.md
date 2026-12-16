@@ -1,22 +1,15 @@
 # PSL for Fresh
 
 Profile Scripting Language (PSL) support for the [Fresh](https://getfresh.dev/)
-editor — ING's core-banking language (MUMPS/GT.M lineage).
+editor — a core-banking language in the MUMPS/GT.M lineage.
 
 Also ships a **MUMPS** grammar (`packages/mumps/`) for plain `.m` routines. The
 two are independent packs: PSL is a language *built on* MUMPS, but the syntax is
 completely different, so they do not share a grammar. See
 [MUMPS support](#mumps-support).
 
-This is Phase 1 + Phase 2 of a port plan originally written for Zed, re-graded
-for Fresh's plugin model. The reference implementation is
-[ing-bank/vscode-psl](https://github.com/ing-bank/vscode-psl) (MIT); the grammar
-here is a port of that extension's TextMate grammar.
-
-Host commands (send / compile / run / refresh / get over MRPC121) are **not** in
-this repo. They live in the sibling project `psl-zed` (`psl.sh`,
-`python/psl_cli.py`, `psl-cli.mjs`) and are deliberately not duplicated. See
-[Host commands](#host-commands) for why this package does not consume them yet.
+The grammar is a port of the TextMate grammar from the
+[vscode-psl](https://github.com/ing-bank/vscode-psl) extension (MIT).
 
 **Tested against Fresh v0.5.11 (commit `d2b060a`) on Fedora/Wayland.**
 
@@ -27,7 +20,7 @@ this repo. They live in the sibling project `psl-zed` (`psl.sh`,
 ```
 packages/psl/package.json               language pack manifest
 packages/psl/grammars/psl.sublime-syntax hand-converted PSL grammar, 34 contexts
-packages/psl/grammars/LICENSE           MIT attribution to ing-bank/vscode-psl
+packages/psl/grammars/LICENSE           MIT attribution
 packages/mumps/package.json             MUMPS language pack manifest
 packages/mumps/grammars/mumps.sublime-syntax  hand-written MUMPS grammar
 lsp/server.js                           PSL language server (stdio JSON-RPC)
@@ -129,10 +122,6 @@ A minimal probe package registered from neither `plugins/packages/` nor
 `languages/packages/` and the grammar count never moved. Changing only the type
 to `"language"` made it register immediately.
 
-```sh
-python3 /tmp/install-consolidated.py   # or copy by hand, see below
-```
-
 Install location is **`~/.config/fresh/languages/packages/<name>/`**. Both packs
 are independent and installed the same way:
 
@@ -170,8 +159,14 @@ cd lsp
 npm install
 ```
 
-The `postinstall` hook runs `scripts/fix-linter-esm.js` automatically.
-**This step is mandatory** — see [Known upstream defects](#known-upstream-defects).
+The `postinstall` hook runs `scripts/fix-linter-esm.js` automatically. This step
+is mandatory: the `@profile-psl` packages ship ESM with extensionless relative
+imports, which Node's resolver rejects, and the script repairs them. If you
+upgrade the packages and the server fails to start, re-run it by hand:
+
+```sh
+node lsp/scripts/fix-linter-esm.js
+```
 
 ### 3. Register the language server — key it by the *language name*
 
@@ -219,7 +214,7 @@ or over a real LSP pipe on this machine.
 
 | Item | Evidence |
 |---|---|
-| Package registers as a language pack | `fresh --cmd grammar list` → 148 grammars, PSL row present |
+| Package registers as a language pack | `fresh --cmd grammar list` → PSL row present |
 | Grammar loads with all 9 extensions | server log `Loaded language pack grammar 'psl' ...` |
 | Files are detected as PSL | status bar shows `Profile Scripting Language`; log `Detected language: profile scripting language` |
 | Language server spawns | `pgrep -af 'psl-fresh/lsp/server.js'` → `node .../server.js --stdio` |
@@ -228,13 +223,13 @@ or over a real LSP pipe on this machine.
 | **Diagnostics panel shows real messages** | `Diagnostics (Current File)` lists `[E] 12:13 Label "Main" does not start with lowercase.` plus three `[W]` doc/separator/spacing warnings |
 | **Document symbols work via the editor** | `LSP` → *Go to LSP Symbol* returned `[method] Main  public void Main()`; log: `method=textDocument/documentSymbol` |
 | Folding works | `▾` fold markers on block comments and braces, from the grammar's rules |
-| **MUMPS grammar detects and highlights `.m`** | with the config override, `/tmp/mumps-test.m` opened as `MUMPS`; `SET`/`WRITE`/`DO`/`QUIT`/`NEW`/`FOR`/`KILL` scoped as commands, `^TMP`/`^STRUTIL` as globals, `$HOROLOG` as intrinsic, strings and `!` format controls correct, `;` comments correct |
-| **MUMPS highlights `.mac` / `.int` without any override** | `/tmp/mumps-test.mac` opened as `MUMPS` from the pack alone — only `.m` needs the pin |
+| **MUMPS grammar detects and highlights `.m`** | with the config override, the test file opens as `MUMPS`; `SET`/`WRITE`/`DO`/`QUIT`/`NEW`/`FOR`/`KILL` scoped as commands, `^TMP`/`^STRUTIL` as globals, `$HOROLOG` as intrinsic, strings and `!` format controls correct, `;` comments correct |
+| **MUMPS highlights `.mac` / `.int` without any override** | a `.mac` file opened as `MUMPS` from the pack alone — only `.m` needs the pin |
 
 ### Verified absent — diagnostics do not refresh while editing
 
-This is the one behaviour that does **not** work, and it is upstream. Fresh
-sends `textDocument/didOpen` and then nothing, so the server's diagnostics stay
+This is the one behaviour that does **not** work. Fresh sends
+`textDocument/didOpen` and then nothing, so the server's diagnostics stay
 frozen on the text the file had when it was opened. Renaming `Main` → `main`
 in the buffer leaves the old error showing until the LSP server restarts.
 
@@ -245,22 +240,9 @@ textDocument/didOpen      1
 textDocument/didChange    0
 ```
 
-The cause is [sinelaw/fresh#4002](https://github.com/sinelaw/fresh/issues/4002):
-the language table used for change notifications is built from
-`GrammarRegistry::defaults_only()` plus config `languages`, so language-pack
-languages are treated as plain text and never get edits forwarded.
-
-**The workaround in that issue does not work here.** It says to declare the
-extension in config `languages`; that entry *is* present and Fresh *does* load
-it, yet `didChange` still never arrives. The likely reason is that
-`fresh <file>` runs in `--simple` mode (one process, no workspace server) and
-`languages` feeds the workspace server, which is not running. Treat the
-workaround as unproven on this build: **restart the server to refresh
-diagnostics.**
-
 The server itself is correct — driven over a raw pipe it republishes on
 `didChange` (2 diagnostics → 1 after renaming the label). The gap is entirely
-on the host side.
+on the host side. **Restart the language server to refresh diagnostics.**
 
 ### Verified over a raw LSP pipe (not yet exercised through the UI)
 
@@ -284,13 +266,11 @@ node test/smoke.js     # 12/12 checks passed
 ### Stubbed / absent
 
 - **Snippets.** Fresh has no snippet mechanism this API can reach —
-  `insertAtCursor` is plain text with no tabstops. The VSCode extension's
-  `snippets/*.json` exist but cannot be ported meaningfully, so they were not.
-- **Host commands** (send / compile / run / refresh / test-compile / get).
-  Fresh's process API is `spawnProcess` (deprecated), `spawnBackgroundProcess`,
-  and `runOnTarget`/`machine.run` — all in a section the docs still mark
-  unfinished. The `psl-zed` CLI needs no changes to be called as
-  `node psl-cli.mjs send --file <f>`; wiring it up is the obvious next step.
+  `insertAtCursor` is plain text with no tabstops.
+- **Host commands** (send / compile / run / refresh / test-compile / get over
+  MRPC121). Fresh's process API is `spawnProcess` (deprecated),
+  `spawnBackgroundProcess`, and `runOnTarget`/`machine.run` — all in a section
+  the docs still mark unfinished. Not implemented here.
 - **Cross-file features.** No workspace references, workspace symbols, or
   semantic rename. The parser builds no reference graph.
 - **Formatting / range formatting.** No PSL formatter exists in the reference
@@ -309,7 +289,7 @@ semantic checker. Its enabled rules are `MethodDocumentation`,
 
 Concretely: it does **not** flag references to undeclared routines. A file
 containing `DO Undeclared^MissingRoutine(localVar)` produced an empty
-diagnostics array, and so did six other deliberately malformed samples. This is
+diagnostics array, and so did six other deliberately malformed samples. That is
 upstream behaviour, not a defect in this package — do not file empty
 diagnostics against the integration.
 
@@ -322,21 +302,16 @@ do **not** parse into members, so they yield no diagnostics either.
 
 - **Token-level highlight correctness.** The grammar's rules are clearly
   active (fold markers come from them), but coloured spans were not compared
-  against the VSCode reference by eye. Syntect mis-highlights silently rather
-  than erroring, so this wants a human looking at a real file.
+  against the reference by eye. Syntect mis-highlights silently rather than
+  erroring, so this wants a human looking at a real file.
 - **Hover / definition / completion through the editor UI.** All four returned
   correct data over a raw LSP pipe; only documentSymbol was driven from the UI.
   A hover attempt in the TUI returned `No hover information available` because
   the cursor was not on a member token — the request itself was correct
   (`Hover request: ... line=1, byte_col=12`), the server's answer was `null`.
-- **Behaviour on a real Profile workspace.** Diagnostics were exercised against
-  synthetic files. Rule severity/frequency on genuine ING code — and anything
+- **Behaviour on a real workspace.** Diagnostics were exercised against
+  synthetic files. Rule severity/frequency on genuine code — and anything
   needing the host element index — is unknown.
-- **Whether diagnostics update on edit.** *Answered: they do not.* Fresh sends
-  `didOpen` but never `didChange`, so diagnostics are frozen at open time until
-  the server restarts. Measured directly off the server's stdin (`didChange: 0`)
-  and traced to [sinelaw/fresh#4002](https://github.com/sinelaw/fresh/issues/4002).
-  See [Verified absent](#verified-absent--diagnostics-do-not-refresh-while-editing).
 
 ---
 
@@ -350,62 +325,11 @@ do **not** parse into members, so they yield no diagnostics either.
   tries to bind `<dir>.data.sock`, so `/tmp` fails) and a pty.
 - `fresh help plugin` and other interactive commands fail without a TTY
   (`Failed to open /dev/tty`). Use `--cmd` subcommands.
-- A wrong `Host` header is rejected by the gateway; unrelated, but it is why
-  loopback `curl` checks can 403.
-
----
-
-## Known upstream defects
-
-### Fresh: language-pack languages get no `didChange` (#4002)
-
-Detailed under [Verified absent](#verified-absent--diagnostics-do-not-refresh-while-editing).
-Short version: diagnostics do not update while you type or save, the documented
-config workaround did not take on this build, and restarting the server is the
-only reliable refresh. Nothing in this repo can fix it.
-
-### Fresh: a built-in grammar beats a language pack for the same extension
-
-`.m` is claimed by built-in Objective-C. The pack's grammar loads and appears in
-`grammar list`, but the file still opens as Objective-C until config `languages`
-pins it. Silent — the server log never mentions the collision, so the only
-symptom is a wrong language in the status bar. See [MUMPS support](#mumps-support).
-
-### npm: `@profile-psl/*` ship broken ESM specifiers
-
-`@profile-psl/psl-linter@2.1.0` and `@profile-psl/psl-parser@0.1.0` both ship
-ESM modules with extensionless relative imports (`from "./api"`). Node's ESM
-resolver requires the extension, so importing either package throws
-`ERR_MODULE_NOT_FOUND`. The flag that used to mask this,
-`--experimental-specifier-resolution=node`, has been removed from Node, so on
-current Node both packages are unusable exactly as published.
-
-`lsp/scripts/fix-linter-esm.js` rewrites those specifiers to add `.js`. It only
-touches relative imports that resolve to a real sibling `.js` file, so it is a
-no-op on a fixed build. Observed on install: 19 specifiers across 9 linter
-files, plus 10 across 4 parser files. If you upgrade the packages and the
-server fails to start, re-run it:
-
-```sh
-node lsp/scripts/fix-linter-esm.js
-```
-
----
-
-## Host commands
-
-The existing `psl-zed` project already implements the MRPC121 client:
-
-- `/var/home/rcraita/.openclaw/workspace/projects/psl-zed/psl.sh`
-- `/var/home/rcraita/.openclaw/workspace/projects/psl-zed/python/psl_cli.py`
-- `/var/home/rcraita/.openclaw/workspace/projects/psl-zed/psl-cli.mjs`
-
-It is a working, dependency-free CLI and this package is designed to be a
-*client* of it, not a reimplementation. That integration is not built — see
-[Stubbed / absent](#stubbed--absent).
 
 ---
 
 ## Licence
 
-The grammar is MIT, ported from `ing-bank/vscode-psl`; see `grammars/LICENSE`.
+MIT; see `LICENSE`. The PSL grammar is a port of the TextMate grammar from the
+ing-bank `vscode-psl` extension, MIT-licensed. Attribution is preserved in
+`packages/psl/grammars/LICENSE` and the root `LICENSE`.
