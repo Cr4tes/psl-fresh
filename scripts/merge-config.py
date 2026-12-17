@@ -217,7 +217,7 @@ def main(argv):
         json.dump(config, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
     os.replace(tmp, config_path)
-    print(f"config: {config_path}")
+    print(f"config:   {config_path}")
     return 0
 
 

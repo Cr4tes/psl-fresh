@@ -119,7 +119,6 @@ mkdir -p "$FRESH_CONFIG_DIR"
 python3 "$DEST/scripts/merge-config.py" \
     "$FRESH_CONFIG_DIR/config.json" "$DEST" \
     || die "config merge failed; see the message above"
-say "config:   $FRESH_CONFIG_DIR/config.json"
 
 # --- language server -------------------------------------------------------
 

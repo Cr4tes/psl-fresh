@@ -125,6 +125,18 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("lsp", cfg)
         self.assertIsInstance(cfg["lsp"]["profile scripting language"], list)
 
+    def test_config_line_is_printed_once(self):
+        """Both the installer and merge-config.py used to announce the config.
+
+        That printed the same line twice, which reads like two separate config
+        writes. Only the merger should announce, so a quiet shell path cannot
+        hide the real message and the success path cannot duplicate it.
+        """
+        proc = self.run_installer()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("config:")]
+        self.assertEqual(len(lines), 1, f"config announced {len(lines)} times: {lines}")
+
     def test_writes_install_receipt(self):
         self.assertEqual(self.run_installer().returncode, 0)
         path = os.path.join(self.prefix, "install-receipt.json")
