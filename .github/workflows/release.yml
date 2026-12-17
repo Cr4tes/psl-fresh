@@ -60,6 +60,19 @@ jobs:
       - name: Assemble release tree
         run: sh scripts/assemble-release.sh . "${{ steps.ver.outputs.version }}" build
 
+      # The repo's install.sh defaults to version "latest", which GitHub's
+      # /releases/latest/ endpoint will never resolve to while this repo only
+      # publishes pre-releases. Stamp the real version into the copy that
+      # ships, so `curl | sh` works without any environment overrides.
+      - name: Stamp the installer with its release version
+        run: |
+          sed "s|^VERSION=\"\${PSL_FRESH_VERSION:-latest}\"$|VERSION=\"\${PSL_FRESH_VERSION:-${{ steps.ver.outputs.version }}}\"|" \
+            install.sh > build/install.sh
+          chmod 755 build/install.sh
+          grep -q "PSL_FRESH_VERSION:-${{ steps.ver.outputs.version }}" build/install.sh \
+            || { echo "version stamp failed"; exit 1; }
+          echo "stamped version: $(grep '^VERSION=' build/install.sh)"
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -69,7 +82,7 @@ jobs:
           files: |
             build/psl-fresh.tar.gz
             build/psl-fresh.tar.gz.sha256
-            install.sh
+            build/install.sh
           body: |
             Alpha build. Expect rough edges — see the README's Status section for
             what is verified and what is not.

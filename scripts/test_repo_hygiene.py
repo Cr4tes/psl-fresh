@@ -142,7 +142,7 @@ class RepoHygieneTest(unittest.TestCase):
 
         for asset in ("build/psl-fresh.tar.gz",
                       "build/psl-fresh.tar.gz.sha256",
-                      "install.sh"):
+                      "build/install.sh"):
             self.assertIn(
                 asset,
                 published,
@@ -169,9 +169,35 @@ class RepoHygieneTest(unittest.TestCase):
         # install.sh is documented as a release asset; it must be downloadable
         # or every advertised curl command 404s.
         readme = read("README.md")
+        shipped = {os.path.basename(p) for p in published}
         for url in re.findall(r"releases/download/[^\s`'\")]*install\.sh", readme):
-            self.assertIn("install.sh", published,
+            self.assertIn("install.sh", shipped,
                           f"README advertises {url} but the release ships no install.sh")
+
+    def test_release_stamps_a_concrete_version_into_installer(self):
+        """A shipped installer defaulting to "latest" 404s on a pre-release.
+
+        GitHub's /releases/latest/ endpoint never resolves to a pre-release, so
+        the published install.sh must default to a real version number. The
+        workflow does that with sed; assert the step exists and is gated on
+        success, and that it publishes the stamped copy rather than the repo's.
+        """
+        workflow = read(".github/workflows/release.yml")
+        self.assertIn("PSL_FRESH_VERSION:-", workflow,
+                      "workflow does not stamp a version into install.sh")
+        self.assertIn("build/install.sh", workflow,
+                      "workflow publishes the un-stamped repo copy of install.sh")
+
+        published = indented_block(workflow, "files") or []
+        self.assertIn("build/install.sh", published,
+                      "release must publish the stamped installer")
+        self.assertNotIn("install.sh", [p for p in published if "/" not in p],
+                         "release publishes the raw repo install.sh, which still "
+                         "defaults to latest and will 404 on a pre-release")
+
+        installer = read("install.sh")
+        self.assertIn('VERSION="${PSL_FRESH_VERSION:-latest}"', installer,
+                      "the repo copy should still default to latest")
 
     def test_every_bundled_dependency_has_a_permissive_licence(self):
         """Every package the release tarball contains must be redistributable."""

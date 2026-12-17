@@ -6,9 +6,12 @@
 #
 #   curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/install.sh | sh
 #
-# The version is pinned above because alpha releases are GitHub pre-releases,
-# which /releases/latest/ skips. Once a stable release exists, the shorter
-# /releases/latest/download/install.sh form works too.
+# The version defaults to "latest" in the repo, but the release workflow
+# stamps the real version into the copy it publishes. That is required here:
+# alpha releases are GitHub pre-releases, which /releases/latest/ skips, so a
+# shipped installer that still said "latest" would 404 on every download.
+# Once a stable release exists, the /releases/latest/download/install.sh form
+# works on its own and stamping becomes a no-op.
 #
 # Environment:
 #   PSL_FRESH_VERSION   release to install (default: latest)
