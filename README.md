@@ -35,6 +35,10 @@ lsp/test/smoke.js                       end-to-end LSP test over a real pipe
 lsp/validate-manifest.js                validates package.json against Fresh's schema
 ```
 
+Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
+development setup, the test standard, and what CI enforces. Versioning and the
+release process are in [`RELEASING.md`](RELEASING.md).
+
 ### One package, nine extensions
 
 Fresh's syntect loader keys a grammar by the `name:` / `scope:` **inside** the
@@ -382,7 +386,9 @@ script, so a green build locally means a green build there.
 
 The three `lsp/` suites need dependencies: run `npm ci` in `lsp/` once, then
 `node scripts/fix-linter-esm.js`. Without them the runner says so and fails,
-rather than silently passing.
+rather than silently passing. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
+development setup and the rule that a test must fail on the bug it claims to
+catch.
 
 ### Why CI repairs ESM specifiers before testing
 

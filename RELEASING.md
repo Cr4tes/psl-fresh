@@ -100,14 +100,13 @@ Already done for the alpha:
 - Licence compatibility confirmed, and the bundled third-party tree audited:
   everything redistributable (MIT/ISC/Blue Oak), no copyleft.
 - `.github/ISSUE_TEMPLATE/` present.
+- `CONTRIBUTING.md` present: no edits to `lsp/node_modules/`, feature branch and
+  commit conventions, and that documentation claims must be verified.
 - Repository is public; `v0.1.0-alpha` tagged as a pre-release.
 
 Still open before a stable release:
 
-1. **`CONTRIBUTING.md`** covering: no changes to `lsp/node_modules/`, the
-   feature branch + conventional commit convention, and that docs claims must
-   be verified.
-2. **Confirm the README's Status table still matches reality**, then drop the
+1. **Confirm the README's Status table still matches reality**, then drop the
    alpha banner.
-3. **Tag `v1.0.0`** and write the release note with the three-section format
+2. **Tag `v1.0.0`** and write the release note with the three-section format
    above, marking it stable.
