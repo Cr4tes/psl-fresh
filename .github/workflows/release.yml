@@ -45,7 +45,7 @@ jobs:
       # while the release claims they do. Checking out the tag also makes a
       # typo'd version fail loudly here instead of silently creating a new tag
       # from the branch head at publish time.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: v${{ steps.ver.outputs.version }}
 
