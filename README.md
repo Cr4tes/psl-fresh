@@ -441,6 +441,30 @@ it when `@profile-psl/psl-linter` publishes a release that accepts minimatch
 and on our side as
 [#1](https://github.com/Cr4tes/psl-fresh/issues/1).
 
+### Automated dependency updates
+
+[Dependabot](https://docs.github.com/en/code-security/dependabot) watches the
+repository through `.github/dependabot.yml`:
+
+- **npm** in `/lsp`, weekly. That is the only directory with a manifest — the
+  packs under `packages/` declare no dependencies, so scanning them would
+  report nothing.
+- **github-actions** in `/`, monthly, because a stale action keeps working
+  until the runner drops the Node version it targets.
+
+Minor and patch updates arrive grouped, majors separately, so a breaking bump
+is not buried inside a routine one. Updates land as normal pull requests: they
+go through the same `ci-required` gate as any human change and **nothing is
+auto-merged**.
+
+`minimatch` is explicitly ignored. It is only reachable through
+`@profile-psl/psl-linter`, which pins `^9.0.3`, and the only fix is a version
+that removes `makeRe()` and breaks the linter — so Dependabot cannot produce a
+mergeable pull request for it, and would otherwise open an unusable one every
+week. That suppression is paired with this section: the hygiene suite fails if
+`minimatch` is ignored here without being explained, or if the explanation is
+removed while the ignore remains.
+
 ---
 
 ## Debugging notes

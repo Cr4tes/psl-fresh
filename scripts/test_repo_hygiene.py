@@ -386,6 +386,164 @@ class RepoHygieneTest(unittest.TestCase):
         block = ci.split("ci-required:", 1)[1]
         self.assertNotIn("matrix:", block.split("runs-on", 1)[1])
 
+    def test_dependabot_config_exists_and_parses(self):
+        """A malformed dependabot.yml fails silently: no updates, no error."""
+        text = read(".github/dependabot.yml")
+        self.assertIn("version: 2", text)
+        entries = dependabot_entries(text)
+        self.assertTrue(entries, "dependabot.yml declares no updates")
+        for entry in entries:
+            self.assertTrue(entry["ecosystem"], "entry has no package-ecosystem")
+            self.assertTrue(entry["directory"], "entry has no directory")
+            self.assertTrue(entry["has_schedule"], "entry has no schedule block")
+            self.assertIn(
+                entry["interval"],
+                ALLOWED_INTERVALS,
+                "invalid schedule interval: %r" % (entry["interval"],),
+            )
+
+    def test_dependabot_scans_the_directories_that_have_manifests(self):
+        """Point Dependabot at real manifests, or it reports nothing forever."""
+        text = read(".github/dependabot.yml")
+        npm_dirs = [
+            e["directory"] for e in dependabot_entries(text) if e["ecosystem"] == "npm"
+        ]
+        self.assertTrue(npm_dirs, "no npm ecosystem configured")
+        for directory in npm_dirs:
+            manifest = os.path.join(ROOT, directory.lstrip("/"), "package.json")
+            self.assertTrue(
+                os.path.isfile(manifest),
+                f"dependabot watches {directory} but it has no package.json",
+            )
+        # The lockfile must exist in the same directory, not just the manifest,
+        # or Dependabot edits package.json and breaks `npm ci`.
+        for directory in npm_dirs:
+            lock = os.path.join(ROOT, directory.lstrip("/"), "package-lock.json")
+            self.assertTrue(
+                os.path.isfile(lock), f"{directory} has no lockfile to keep in sync"
+            )
+
+    def test_dependabot_ignores_and_readme_agree(self):
+        """An ignore without its documentation is a silently suppressed alert."""
+        ignored = set()
+        for entry in dependabot_entries(read(".github/dependabot.yml")):
+            ignored.update(entry["ignores"])
+        ignored.discard("*")
+        if not ignored:
+            return
+        readme = read("README.md")
+        for name in ignored:
+            # Each suppression must be justified somewhere a user can find,
+            # including the reason a normal fix is unavailable.
+            self.assertIn(
+                name,
+                readme,
+                f"{name} is ignored in dependabot.yml but not explained in the README",
+            )
+            self.assertIn(
+                "Dependency audit",
+                readme,
+                f"{name} needs the README's audit section to justify the ignore",
+            )
+
+    def test_dependabot_does_not_automatically_merge(self):
+        """Updates must pass the same review gate as hand-written changes."""
+        # Strip comments first: prose *describing* the rule must not fail it.
+        # Matching raw text made this test fail on its own explanatory comment.
+        code = _strip_yaml_comments(read(".github/dependabot.yml"))
+        self.assertNotIn(
+            "auto-merge",
+            code,
+            "auto-merge would bypass review and CI gating",
+        )
+        # No workflow may merge pull requests without a human in the loop.
+        wf_dir = os.path.join(ROOT, ".github", "workflows")
+        for name in sorted(os.listdir(wf_dir)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            body = _strip_yaml_comments(read(os.path.join(".github", "workflows", name)))
+            self.assertNotIn(
+                "gh pr merge",
+                body,
+                f"{name} merges pull requests without review",
+            )
+            # `pull_request_target` plus a checkout of the PR head is the
+            # classic way to hand a fork write access; neither is needed here.
+            self.assertNotIn(
+                "pull_request_target",
+                body,
+                f"{name} uses pull_request_target, which runs with write access",
+            )
+
+
+def _strip_yaml_comments(text):
+    """Drop YAML comments so prose about a rule cannot trip a test for it."""
+    out = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+ALLOWED_INTERVALS = {
+    "daily",
+    "weekly",
+    "monthly",
+    "quarterly",
+    "semiannually",
+    "yearly",
+}
+
+
+def _scalar(line):
+    """Return the value after the first ':' on a YAML line, unquoted."""
+    if ":" not in line:
+        return ""
+    return line.split(":", 1)[1].strip().strip("'\"")
+
+
+def dependabot_entries(text):
+    """Parse the `updates:` list of a dependabot.yml, without PyYAML.
+
+    A test that skips when PyYAML is absent proves nothing on the machine that
+    lacks it, and CI's own YAML step tolerates the import failing too -- so the
+    dependency would make these checks decorative. The subset of YAML used by a
+    dependabot file is small, so it is scanned directly instead.
+    """
+    entries = []
+    current = None
+    for raw in _strip_yaml_comments(text).splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("- package-ecosystem:"):
+            if current is not None:
+                entries.append(current)
+            current = {
+                "ecosystem": _scalar(line),
+                "directory": "",
+                "interval": "",
+                "has_schedule": False,
+                "ignores": [],
+            }
+            continue
+        if current is None:
+            continue
+        body = line[2:].strip() if line.startswith("- ") else line
+        if body.startswith("directory:"):
+            current["directory"] = _scalar(body)
+        elif body.startswith("schedule:"):
+            current["has_schedule"] = True
+        elif body.startswith("interval:"):
+            current["interval"] = _scalar(body)
+        elif body.startswith("dependency-name:"):
+            current["ignores"].append(_scalar(body))
+    if current is not None:
+        entries.append(current)
+    return entries
+
 
 def shutil_which(name):
     for d in os.environ.get("PATH", "").split(os.pathsep):

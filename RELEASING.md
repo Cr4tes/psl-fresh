@@ -102,6 +102,8 @@ Already done for the alpha:
 - `.github/ISSUE_TEMPLATE/` present.
 - `CONTRIBUTING.md` present: no edits to `lsp/node_modules/`, feature branch and
   commit conventions, and that documentation claims must be verified.
+- Dependabot configured (`.github/dependabot.yml`) for npm in `/lsp` and GitHub
+  Actions, with `minimatch` ignored and the reason documented in the README.
 - Repository is public; `v0.1.0-alpha` tagged as a pre-release.
 
 Still open before a stable release:

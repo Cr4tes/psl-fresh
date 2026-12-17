@@ -1,0 +1,63 @@
+version: 2
+
+# Dependency updates for the PSL packs and language server.
+#
+# Two ecosystems matter here, and they fail differently:
+#
+#   npm            - lsp/ is the only directory with a manifest. The pack
+#                    manifests under packages/ carry no dependencies at all,
+#                    so scanning them would produce nothing.
+#   github-actions - the workflows pin actions by tag (checkout@v4,
+#                    setup-node@v4, action-gh-release@v2). A stale action is
+#                    the quietest kind of technical debt: it keeps working
+#                    until the runner drops the Node version it targets, which
+#                    is already happening (the Node 20 deprecation notice).
+#
+# Updates land as pull requests, so they go through the same `ci-required`
+# gate as any other change. Nothing is auto-merged.
+
+updates:
+  - package-ecosystem: npm
+    directory: /lsp
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      # Minor and patch bumps arrive as one PR. Individually they are noisy and
+      # almost always safe; majors stay separate because they are where the
+      # breakage lives.
+      minor-and-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # minimatch is pulled in transitively by @profile-psl/psl-linter, which
+      # requires `^9.0.3`. Two moderate advisories affect 7.0.0-11.0.7, and the
+      # patched versions (11.0.8+) removed makeRe() -- the only minimatch API
+      # the linter calls -- so an override breaks the linter outright.
+      #
+      # Dependabot cannot express "wait for the upstream package to move", so
+      # without this it would open an unmergeable PR every week. The advisory
+      # is documented in the README and tracked upstream as
+      # ing-bank/psl-linter#14. Remove this ignore once psl-linter publishes a
+      # release that accepts minimatch 11; the hygiene suite fails if that
+      # README section disappears while this ignore is still present.
+      - dependency-name: minimatch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      actions:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch

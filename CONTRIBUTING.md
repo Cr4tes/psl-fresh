@@ -110,6 +110,12 @@ would break the linter outright. The reasoning and the upstream tracking issue
 are in the README's [Dependency audit](README.md#dependency-audit) section. If
 you add a *new* advisory, it needs the same treatment — or better, a fix.
 
+Dependabot opens dependency and GitHub Actions updates against this repository
+(see [`.github/dependabot.yml`](.github/dependabot.yml)). Review them like any
+other pull request: they run the same `ci-required` gate, and nothing is
+auto-merged. `minimatch` is ignored on purpose — see the README section above
+before "fixing" it.
+
 ## A hard rule: `lsp/node_modules/`
 
 **Never commit or edit `lsp/node_modules/`.** It is vendored output, not source.
