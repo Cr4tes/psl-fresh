@@ -15,6 +15,23 @@ import re
 import subprocess
 import unittest
 
+
+def indented_block(text, key):
+    """Return the stripped lines of a `key: |` block, or None if absent."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() == key + ": |":
+            base = len(line) - len(line.lstrip())
+            block = []
+            for nxt in lines[i + 1:]:
+                if not nxt.strip():
+                    continue
+                if len(nxt) - len(nxt.lstrip()) <= base:
+                    break
+                block.append(nxt.strip())
+            return block
+    return None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
@@ -112,16 +129,49 @@ class RepoHygieneTest(unittest.TestCase):
         )
 
     def test_release_assets_match_installer_expectations(self):
-        """The installer downloads these exact names; the workflow must ship them."""
+        """The installer downloads these exact names; the workflow must ship them.
+
+        Asserted on parsed YAML rather than substrings: a mangled `files` block
+        can still contain every expected name while publishing nothing useful.
+        """
         workflow = read(".github/workflows/release.yml")
         installer = read("install.sh")
-        for asset in ("psl-fresh.tar.gz", "psl-fresh.tar.gz.sha256"):
-            self.assertIn(asset, workflow, f"workflow does not publish {asset}")
+
+        published = indented_block(workflow, "files")
+        self.assertIsNotNone(published, "release workflow has no files: block")
+
+        for asset in ("build/psl-fresh.tar.gz",
+                      "build/psl-fresh.tar.gz.sha256",
+                      "install.sh"):
+            self.assertIn(
+                asset,
+                published,
+                f"release does not publish {asset} as its own entry; "
+                f"files block is {published}",
+            )
+
+        # A curl|sh installer is useless if the release page has no body and no
+        # install.sh asset, so both must be real fields rather than swallowed
+        # into the files block.
+        body = indented_block(workflow, "body")
+        self.assertTrue(body, "release body is empty or swallowed into another key")
+        self.assertFalse(
+            any("body:" in f or "tag_name:" in f or "prerelease:" in f for f in published),
+            f"YAML keys leaked into the files block: {published}",
+        )
+
         # The installer builds the checksum name from TARBALL, so assert on the
         # two halves it actually constructs rather than the joined string.
         self.assertIn('TARBALL="psl-fresh.tar.gz"', installer)
         self.assertIn('CHECKSUM="$TARBALL.sha256"', installer)
         self.assertIn("$CHECKSUM", installer, "installer must actually fetch the checksum")
+
+        # install.sh is documented as a release asset; it must be downloadable
+        # or every advertised curl command 404s.
+        readme = read("README.md")
+        for url in re.findall(r"releases/download/[^\s`'\")]*install\.sh", readme):
+            self.assertIn("install.sh", published,
+                          f"README advertises {url} but the release ships no install.sh")
 
     def test_every_bundled_dependency_has_a_permissive_licence(self):
         """Every package the release tarball contains must be redistributable."""

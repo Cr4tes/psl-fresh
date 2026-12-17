@@ -69,7 +69,8 @@ jobs:
           files: |
             build/psl-fresh.tar.gz
             build/psl-fresh.tar.gz.sha256
-            install.sh          body: |
+            install.sh
+          body: |
             Alpha build. Expect rough edges — see the README's Status section for
             what is verified and what is not.
 
