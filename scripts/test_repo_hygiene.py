@@ -199,6 +199,56 @@ class RepoHygieneTest(unittest.TestCase):
         self.assertIn('VERSION="${PSL_FRESH_VERSION:-latest}"', installer,
                       "the repo copy should still default to latest")
 
+    def test_release_checks_out_the_tag_not_the_branch(self):
+        """A dispatched release must build the tagged commit, not branch HEAD.
+
+        workflow_dispatch checks out the default branch unless a ref is given.
+        Without pinning, a release could publish assets that correspond to no
+        tagged source while the release page claims they do, and a typo'd
+        version would silently create a tag at branch HEAD.
+        """
+        workflow = read(".github/workflows/release.yml")
+        self.assertIn(
+            "ref: v${{ steps.ver.outputs.version }}",
+            workflow,
+            "release checkout is not pinned to the release tag; a dispatched "
+            "run would publish whatever the default branch happens to point at",
+        )
+
+        # The version must be resolved before the pinned checkout, otherwise
+        # the ref expression has nothing to interpolate.
+        self.assertLess(
+            workflow.index("id: ver"),
+            workflow.index("ref: v${{ steps.ver.outputs.version }}"),
+            "version is resolved after the checkout that depends on it",
+        )
+
+    def test_release_audits_dependencies(self):
+        """CI does not trigger on tags, so the release build must audit itself.
+
+        Without this, a tag cut from a commit that never went through a branch
+        push would publish with no advisory gate at all.
+        """
+        workflow = read(".github/workflows/release.yml")
+        self.assertIn("npm audit --audit-level=high", workflow,
+                      "release workflow publishes without an audit gate")
+        self.assertLess(
+            workflow.index("npm ci"),
+            workflow.index("npm audit --audit-level=high"),
+            "audit runs before dependencies are installed",
+        )
+
+    def test_release_does_not_cancel_a_publish_in_progress(self):
+        """Two tags pushed together must not race, and a publish must not be cut.
+
+        A cancelled run leaves uploaded assets on a release that was never
+        finalized, which is exactly the orphan state that blocks re-publishing.
+        """
+        workflow = read(".github/workflows/release.yml")
+        self.assertIn("concurrency:", workflow, "release workflow has no concurrency group")
+        self.assertIn("cancel-in-progress: false", workflow,
+                      "release must never cancel a publish in progress")
+
     def test_every_bundled_dependency_has_a_permissive_licence(self):
         """Every package the release tarball contains must be redistributable."""
         nm = os.path.join(ROOT, "lsp", "node_modules")

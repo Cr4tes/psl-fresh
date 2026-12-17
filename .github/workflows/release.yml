@@ -12,16 +12,18 @@ on:
 permissions:
   contents: write
 
+# Never run two releases at once, and never cancel one that is mid-publish: a
+# cancelled run can leave uploaded assets on a release that was never finalized.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
+      # Resolve the version BEFORE checking out anything: the checkout below is
+      # pinned to the tag derived from this value.
       - name: Resolve version
         id: ver
         run: |
@@ -30,13 +32,37 @@ jobs:
           else
             VERSION="${GITHUB_REF_NAME#v}"
           fi
+          case "$VERSION" in
+            "") echo "version is empty" >&2; exit 1 ;;
+            v*) echo "version must not start with 'v': $VERSION" >&2; exit 1 ;;
+            *[!A-Za-z0-9._-]*) echo "version has invalid characters: $VERSION" >&2; exit 1 ;;
+          esac
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # npm ci installs the exact tree from package-lock.json, so the artifact
-      # is reproducible from the lockfile rather than whatever npm resolves.
+      # Pin the checkout to the release tag, not to whatever the branch happens
+      # to point at. A workflow_dispatch builds from the default branch by
+      # default, which would publish assets that correspond to no tagged source
+      # while the release claims they do. Checking out the tag also makes a
+      # typo'd version fail loudly here instead of silently creating a new tag
+      # from the branch head at publish time.
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ steps.ver.outputs.version }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # CI does not trigger on tags, so a tag cut from a commit that never went
+      # through a branch push would publish without this gate. Audit here too,
+      # using the same severity floor as CI.
       - name: Install LSP dependencies
         working-directory: lsp
         run: npm ci
+
+      - name: Audit dependencies
+        working-directory: lsp
+        run: npm audit --audit-level=high
 
       # The published @profile-psl packages carry extensionless relative ESM
       # imports and cannot be loaded as-published. Repair them before packaging
