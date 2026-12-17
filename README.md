@@ -11,7 +11,7 @@ completely different, so they do not share a grammar. See
 The grammar is a port of the TextMate grammar from the
 [vscode-psl](https://github.com/ing-bank/vscode-psl) extension (MIT).
 
-**Tested against Fresh v0.5.11 (commit `d2b060a`) on Fedora/Wayland.**
+**Tested against Fresh v0.5.11 (commit `d2b060a`) on Linux/Wayland.**
 
 ---
 
