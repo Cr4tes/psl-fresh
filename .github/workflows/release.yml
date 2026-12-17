@@ -1,0 +1,82 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (without leading v)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # npm ci installs the exact tree from package-lock.json, so the artifact
+      # is reproducible from the lockfile rather than whatever npm resolves.
+      - name: Install LSP dependencies
+        working-directory: lsp
+        run: npm ci
+
+      # The published @profile-psl packages carry extensionless relative ESM
+      # imports and cannot be loaded as-published. Repair them before packaging
+      # so the tarball ships a working tree. If upstream ever fixes this, the
+      # script becomes a no-op — the build still succeeds.
+      - name: Repair ESM specifiers
+        working-directory: lsp
+        run: node scripts/fix-linter-esm.js
+
+      - name: Verify the server actually loads
+        working-directory: lsp
+        run: node test/smoke.js
+
+      - name: Full test suite
+        run: sh scripts/run-tests.sh
+
+      # The same script this repo's tests exercise, so the artifact CI
+      # publishes is the artifact the tests validated. Reimplementing the
+      # assembly inline here is how a release starts shipping something the
+      # test suite never saw.
+      - name: Assemble release tree
+        run: sh scripts/assemble-release.sh . "${{ steps.ver.outputs.version }}" build
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: v${{ steps.ver.outputs.version }} (alpha)
+          prerelease: true
+          files: |
+            build/psl-fresh.tar.gz
+            build/psl-fresh.tar.gz.sha256
+            install.sh          body: |
+            Alpha build. Expect rough edges — see the README's Status section for
+            what is verified and what is not.
+
+            Install:
+            ```sh
+            curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v${{ steps.ver.outputs.version }}/install.sh | sh
+            ```
+
+            This is marked a pre-release, so `/releases/latest/` will not point at
+            it. Use the versioned URL above.

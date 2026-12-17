@@ -1,18 +1,24 @@
 # Release strategy
 
-How this project versions, tags, and eventually graduates. Written now, while
-the repo is private, so the open-source decision is a switch to flip rather than
-a pile of files to invent at the last minute.
+How this project versions, tags, and eventually graduates out of alpha.
 
-## Current state (pre-release)
+## Current state (alpha)
 
-Nothing has been released. The repository is private and there are no tags.
+The repository is **public** and the project is in **alpha**, shared so that
+colleagues can test it. The first release is tagged `v0.1.0-alpha` and marked as
+a pre-release on GitHub.
 
-That is accurate, not modest: the language server is verified over a raw LSP
+Alpha is accurate, not modest: the language server is verified over a raw LSP
 pipe but several features have never been exercised through the editor UI, and
 diagnostics do not refresh while editing. See the README's **Status** section
-for the per-item breakdown. Call it **0.1.0-pre** internally if a version
-string is needed.
+for the per-item breakdown.
+
+Because alpha releases are pre-releases, and GitHub's `/releases/latest/`
+shortcut skips pre-releases, the install URL must pin the version:
+
+```sh
+curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/install.sh | sh
+```
 
 ## Versioning
 
@@ -47,6 +53,20 @@ rest is mechanics.
    If upstream fixes their ESM specifiers, the script must stop being
    load-bearing.
 
+## Cutting an alpha release
+
+The release is built by CI, not by hand:
+
+1. Bump `version` in `packages/psl/package.json`, `packages/mumps/package.json`
+   and `VERSION`.
+2. Tag and push: `git tag v0.1.0-alpha && git push origin v0.1.0-alpha`.
+3. The `release` workflow runs `npm ci`, repairs the ESM specifiers, runs the
+   smoke test, and assembles `psl-fresh.tar.gz` + `.sha256` + `install.sh` as
+   release assets, marked `prerelease: true`.
+
+Never upload assets by hand; a hand-built tarball would not be the one the
+smoke test validated.
+
 ## Release notes
 
 Each release gets a short note with three sections, in this order:
@@ -59,9 +79,9 @@ The third section is the one people skip. Keep it. A user who finds an untested
 path was labelled is not surprised; one who finds it undocumented stops trusting
 the rest.
 
-## Open-source triggers
+## Graduating from alpha
 
-Going public is a decision, not a drift. It should happen when at least one of
+Leaving alpha is a decision, not a drift. It should happen when at least one of
 these is true:
 
 - Editing refreshes diagnostics, so the pack is usable for normal typed-then-check
@@ -70,26 +90,24 @@ these is true:
   the bug reports the README already documents.
 - The grammar is good enough that someone other than the author would
   realistically daily-drive it.
-- Someone asks for it because they want to use it.
+- The testing colleagues report it is stable enough to trust.
 
-## Open-sourcing checklist
+## Public-release checklist
 
-When the decision is made, in order:
+Already done for the alpha:
 
-1. **Re-run the secrets scan over the whole tree**, not just the files touched
-   in a given change. Confirm no internal hostnames, addresses, or credentials
-   leaked into docs or test fixtures.
-2. **Confirm licence compatibility.** Root is MIT; the PSL grammar is an MIT
-   port with attribution preserved in `packages/psl/grammars/LICENSE` and the
-   root `LICENSE`. The MUMPS grammar is original.
-3. **Verify no `node_modules/` or lockfile is tracked.** The dependency tree is
-   mutated at install time by `scripts/fix-linter-esm.js`, so a committed tree
-   would be a lie.
-4. **Fill in `.github/ISSUE_TEMPLATE/`** — already present, review the contact
-   links resolve.
-5. **Add a `CONTRIBUTING.md`** covering: no changes to `lsp/node_modules/`, the
+- Secrets scan over the whole tree, including docs and test fixtures.
+- Licence compatibility confirmed, and the bundled third-party tree audited:
+  everything redistributable (MIT/ISC/Blue Oak), no copyleft.
+- `.github/ISSUE_TEMPLATE/` present.
+- Repository is public; `v0.1.0-alpha` tagged as a pre-release.
+
+Still open before a stable release:
+
+1. **`CONTRIBUTING.md`** covering: no changes to `lsp/node_modules/`, the
    feature branch + conventional commit convention, and that docs claims must
    be verified.
-6. **Tag `v0.1.0`** on the commit that flips visibility, and write the first
-   release note with the three-section format above.
-7. **Flip visibility to public**, then announce. Not before.
+2. **Confirm the README's Status table still matches reality**, then drop the
+   alpha banner.
+3. **Tag `v1.0.0`** and write the release note with the three-section format
+   above, marking it stable.

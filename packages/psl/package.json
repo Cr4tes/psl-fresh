@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/sinelaw/fresh/main/crates/fresh-editor/plugins/schemas/package.schema.json",
   "name": "psl",
-  "version": "0.1.0",
-  "description": "Profile Scripting Language (PSL) support for Fresh: syntax highlighting, editor defaults, and an optional LSP server for language intelligence.",
+  "version": "0.1.0-alpha",
+  "description": "ALPHA. Profile Scripting Language (PSL) support for Fresh: syntax highlighting, editor defaults, and an optional LSP server for language intelligence. Rough edges expected; see the README's Status section for what is and is not verified.",
   "type": "language",
   "author": "Radu Craita",
   "license": "MIT",
@@ -10,8 +10,7 @@
     "psl",
     "profile",
     "mumps",
-    "gt.m",
-    "ing"
+    "gt.m"
   ],
   "fresh": {
     "grammar": {

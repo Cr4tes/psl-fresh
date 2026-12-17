@@ -1,0 +1,150 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref; correctness is unchanged and it keeps
+# the queue short.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 18 is the floor the README documents; 20 is the release build; 22 is
+        # current LTS. Testing all three catches an accidental newer-than-18
+        # API before a user with an older Node finds it.
+        node: ["18", "20", "22"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: lsp/package-lock.json
+
+      - name: Install LSP dependencies
+        working-directory: lsp
+        run: npm ci
+
+      # Fail on high/critical advisories only. The one known moderate
+      # (minimatch, via @profile-psl/psl-linter) has no fix that keeps the
+      # linter working: the patched versions remove makeRe(), which the linter
+      # calls. Failing on moderate would mean CI can never go green, so the
+      # gate is high-and-above and the moderate is documented in README.
+      - name: Audit dependencies
+        working-directory: lsp
+        run: npm audit --audit-level=high
+
+      # The published packages carry extensionless relative ESM imports and
+      # cannot load as-published. CI must repair them exactly as an installer
+      # does, or the tests would be running a tree no user ever gets.
+      - name: Repair ESM specifiers
+        working-directory: lsp
+        run: node scripts/fix-linter-esm.js
+
+      - name: Verify the repair was effective
+        working-directory: lsp
+        run: node test/check-esm.mjs
+
+      - name: Run test suite
+        run: sh scripts/run-tests.sh
+
+  lint:
+    name: static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Shell syntax
+        run: |
+          set -eu
+          for f in install.sh scripts/*.sh; do
+            sh -n "$f"
+            echo "ok  $f"
+          done
+
+      - name: Python syntax
+        run: |
+          set -eu
+          for f in scripts/*.py packages/*.py; do
+            python3 -m py_compile "$f"
+            echo "ok  $f"
+          done
+          rm -rf scripts/__pycache__ packages/__pycache__
+
+      - name: JavaScript syntax
+        run: |
+          set -eu
+          for f in lsp/server.js lsp/validate-manifest.js lsp/test/*.js lsp/scripts/*.js; do
+            node --check "$f"
+            echo "ok  $f"
+          done
+
+      - name: Workflow YAML parses
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import sys, glob
+          try:
+              import yaml
+          except ImportError:
+              print("PyYAML unavailable; skipping YAML parse check")
+              sys.exit(0)
+          for path in glob.glob(".github/workflows/*.yml"):
+              with open(path, encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print("ok ", path)
+          PY
+
+      - name: Installer is POSIX sh
+        run: |
+          set -eu
+          head -1 install.sh | grep -qx '#!/bin/sh' || {
+            echo "install.sh must start with #!/bin/sh"; exit 1; }
+          # bashisms that would break under dash
+          if grep -nE '\[\[|(^|[^[:alnum:]_])function[[:space:]]|(^|[^[:alnum:]_])local[[:space:]]|pipefail|BASH_SOURCE' install.sh; then
+            echo "bashism found in install.sh"; exit 1
+          fi
+          echo "install.sh is POSIX-clean"
+
+  # A single, stable required check.
+  #
+  # Branch protection names individual check contexts, so requiring the matrix
+  # jobs directly means adding or removing a Node version silently leaves a
+  # required check that never reports — and every PR blocks forever. This job
+  # is the only context protection references; the matrix underneath can change
+  # freely.
+  ci-required:
+    name: ci-required
+    if: always()
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every upstream job succeeded
+        run: |
+          echo "test: ${{ needs.test.result }}"
+          echo "lint: ${{ needs.lint.result }}"
+          if [ "${{ needs.test.result }}" != "success" ] \
+          || [ "${{ needs.lint.result }}" != "success" ]; then
+            echo "One or more required jobs did not succeed."
+            exit 1
+          fi
+          echo "All required jobs succeeded."

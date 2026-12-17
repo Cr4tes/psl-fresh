@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/sinelaw/fresh/main/crates/fresh-editor/plugins/schemas/package.schema.json",
   "name": "mumps",
-  "version": "0.1.0",
-  "description": "MUMPS (ANSI X11.1 / GT.M / IRIS) syntax highlighting for Fresh.",
+  "version": "0.1.0-alpha",
+  "description": "ALPHA. MUMPS (ANSI X11.1 / GT.M / IRIS) syntax highlighting for Fresh.",
   "type": "language",
   "license": "MIT",
   "keywords": [

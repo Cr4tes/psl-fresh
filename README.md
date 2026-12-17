@@ -1,5 +1,10 @@
 # PSL for Fresh
 
+> **Alpha.** Early public build, shared for testing. Expect rough edges, and
+> check [Status](#status) for what is verified versus untested before relying on
+> it for real work. Breaking changes to config and layout may happen without
+> notice.
+
 Profile Scripting Language (PSL) support for the [Fresh](https://getfresh.dev/)
 editor — a core-banking language in the MUMPS/GT.M lineage.
 
@@ -11,7 +16,7 @@ completely different, so they do not share a grammar. See
 The grammar is a port of the TextMate grammar from the
 [vscode-psl](https://github.com/ing-bank/vscode-psl) extension (MIT).
 
-**Tested against Fresh v0.5.11 (commit `d2b060a`) on Linux/Wayland.**
+**Tested against Fresh v0.5.11 on Linux/Wayland.**
 
 ---
 
@@ -112,6 +117,42 @@ The `grammar` value is the grammar's `name:` field, **not** the package id.
 ---
 
 ## Install
+
+### Quick install (recommended)
+
+```sh
+curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/install.sh | sh
+```
+
+> Alpha releases are marked as pre-releases on GitHub, and the
+> `/releases/latest/` shortcut deliberately skips pre-releases. So the URL above
+> pins the version; update it when a new alpha is cut. Once a stable release
+> exists, `/releases/latest/download/install.sh` will work instead.
+
+That downloads the release tarball, verifies its SHA-256, installs both packs
+into `~/.config/fresh/languages/packages/`, and merges the required `languages`
+and `lsp` entries into `~/.config/fresh/config.json` (backing the file up first).
+It needs `curl`, `tar` and `python3` — but **not** npm or pip.
+
+Environment overrides:
+
+| Variable | Effect |
+|---|---|
+| `PSL_FRESH_VERSION` | Release to install (default `latest`) |
+| `PSL_FRESH_PREFIX` | Install root (default `~/.local/share/psl-fresh`) |
+| `PSL_FRESH_CONFIG_DIR` | Fresh config directory (default `~/.config/fresh`) |
+| `PSL_FRESH_NO_LSP` | `1` installs grammar only, skips the language server |
+| `PSL_FRESH_FORCE` | `1` reinstalls an already-present version |
+| `PSL_FRESH_BASE_URL` | Alternate download base (mirrors) |
+
+Node is needed only by the language server. If it is missing, the installer
+still installs both grammars and prints a warning — highlighting works, but
+diagnostics, hover and completion do not.
+
+Restart Fresh afterwards; grammars are read at startup.
+
+The steps below document what the installer does, for anyone installing by hand
+or debugging an install.
 
 ### 1. Package type must be `"language"`, not `"bundle"`
 
@@ -315,6 +356,87 @@ do **not** parse into members, so they yield no diagnostics either.
 
 ---
 
+## Tests and CI
+
+One command runs everything:
+
+```sh
+sh scripts/run-tests.sh          # everything
+sh scripts/run-tests.sh --fast   # skip the LSP suites
+```
+
+The runner executes each suite below, keeps going after a failure, and reports
+all of them at the end rather than stopping at the first. CI calls this same
+script, so a green build locally means a green build there.
+
+| Suite | What it pins down |
+| --- | --- |
+| `packages/test_pack_structure.py` | Manifests are `type: "language"`, names match their directories, versions agree, grammars declare the extensions the manifest claims |
+| `scripts/test_merge_config.py` | The config merger never clobbers: backs up first, refuses invalid JSON, merges additively, keeps the `lsp` entry as an array |
+| `scripts/test_install_sh.py` | The installer against a real `file://` tarball: checksum mismatch, corrupt archive, re-runs, `PSL_FRESH_NO_LSP`, unparseable config |
+| `scripts/test_assemble_release.py` | The release tarball contains what the installer needs and ships no tests, bytecode or git metadata |
+| `scripts/test_repo_hygiene.py` | `node_modules` untracked, lockfile committable, every bundled dependency permissively licensed, CI wired correctly |
+| `lsp/test/check-esm.mjs` | Every relative import in the bundled packages carries an extension (see below) |
+| `lsp/test/smoke.js` | The language server starts and serves a document |
+| `lsp/test/protocol.js` | LSP framing and protocol behaviour over a raw pipe |
+
+The three `lsp/` suites need dependencies: run `npm ci` in `lsp/` once, then
+`node scripts/fix-linter-esm.js`. Without them the runner says so and fails,
+rather than silently passing.
+
+### Why CI repairs ESM specifiers before testing
+
+The published `@profile-psl` packages contain extensionless relative imports
+(`from "./parser"`), which Node's ESM resolver rejects. An install therefore
+runs `lsp/scripts/fix-linter-esm.js` to add the `.js` suffixes.
+
+CI performs the same repair before testing — otherwise it would be testing a
+tree no user ever gets. `lsp/test/check-esm.mjs` then verifies the repair
+took; it is a hard failure, because a regression here means the language
+server fails to start for everyone.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and every pull request:
+
+- `test` — the suite above on Node 18, 20 and 22, since 18 is the documented
+  floor and a newer-than-18 API would otherwise only surface for users.
+- `lint` — `sh -n` over the shell scripts, `py_compile` over Python,
+  `node --check` over JavaScript, the workflow YAML parsed, and `install.sh`
+  checked for `#!/bin/sh` plus bashisms that would break under `dash`.
+- `ci-required` — a single aggregator job that fails unless both of the above
+  succeed.
+
+Branch protection requires **`ci-required`**, not the matrix jobs. Protection
+names individual check contexts, so requiring the matrix directly would mean
+that adding or removing a Node version leaves behind a required check which
+never reports, blocking every pull request forever. One stable name avoids
+that. A pull request cannot merge while it is red.
+
+### Dependency audit
+
+CI runs `npm audit --audit-level=high` and fails on high or critical
+advisories. There is one known **moderate** advisory that is not fixable today:
+
+- **`minimatch` &lt; 11.0.8** (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4), pulled
+  in transitively by `@profile-psl/psl-linter`.
+- The patched versions (11.0.8+) **removed `makeRe()`**, which is the only
+  minimatch API the linter uses. Overriding to a patched version breaks the
+  linter outright, so the fix is not available without patching the linter
+  itself, and there is no newer `psl-linter` release (2.1.0 is latest).
+- Real exposure is low: the globs come from the linter's own config file, not
+  from untrusted input, and only `makeRe` is called (neither `escape()` nor
+  user-supplied pattern amplification is on the path).
+
+This is a deliberate, documented exception rather than an oversight. Revisit
+it when `@profile-psl/psl-linter` publishes a release that accepts minimatch
+11; it is tracked upstream as
+[ing-bank/psl-linter#14](https://github.com/ing-bank/psl-linter/issues/14)
+and on our side as
+[#1](https://github.com/Cr4tes/psl-fresh/issues/1).
+
+---
+
 ## Debugging notes
 
 - Fresh logs to `~/.local/state/fresh/logs/fresh-server-<pid>.log`. The LSP
@@ -331,5 +453,27 @@ do **not** parse into members, so they yield no diagnostics either.
 ## Licence
 
 MIT; see `LICENSE`. The PSL grammar is a port of the TextMate grammar from the
-ing-bank `vscode-psl` extension, MIT-licensed. Attribution is preserved in
+`vscode-psl` extension, MIT-licensed. Attribution is preserved in
 `packages/psl/grammars/LICENSE` and the root `LICENSE`.
+
+### Third-party code in the release tarball
+
+The release artifact bundles the language server's dependencies so that
+installing does not require npm. Every bundled package is permissively licensed,
+and each ships its own licence file inside the tarball under
+`lsp/node_modules/<package>/`:
+
+| Package | Licence |
+|---|---|
+| `@profile-psl/psl-parser`, `@profile-psl/psl-linter` | MIT |
+| `fs-extra`, `jsonfile`, `universalify`, `jsonc-parser`, `commander`, `brace-expansion`, `balanced-match` | MIT |
+| `minimatch` | ISC |
+| `graceful-fs` | Blue Oak 1.0.0 |
+
+MIT and ISC require only that the copyright notice and permission text travel
+with the code, which the bundled licence files satisfy. The Blue Oak Model
+License requires that recipients receive the licence text or a link to it; the
+bundled `graceful-fs/LICENSE.md` satisfies that.
+
+No GPL, AGPL, LGPL, MPL or other copyleft-licensed code is redistributed, so
+there is no obligation to publish source beyond what MIT already implies.

@@ -1,10 +1,11 @@
 # Dependencies
 node_modules/
 
-# Lockfiles: the runtime postinstall (scripts/fix-linter-esm.js) mutates
-# dependency source, so a lockfile pins a tree that is no longer what runs.
+# The lockfile IS tracked: the release build runs `npm ci`, which requires it,
+# and it pins the exact tree that gets packaged. The tree is mutated after
+# install by scripts/fix-linter-esm.js, so the lockfile describes what is
+# downloaded, not the byte-state of what runs.
 *.lock
-package-lock.json
 
 # Editor / OS noise
 *.pid
@@ -13,3 +14,10 @@ package-lock.json
 
 # Local scratch
 *.local
+
+# Release build output
+build/
+
+# Python bytecode
+__pycache__/
+*.pyc

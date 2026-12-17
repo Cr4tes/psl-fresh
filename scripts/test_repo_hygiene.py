@@ -1,0 +1,273 @@
+#!/usr/bin/python3
+"""Repository hygiene tests.
+
+These guard the classes of mistake that are invisible in a diff but expensive
+in public: shipping a tarball whose headline install command 404s, bundling a
+dependency whose licence nobody checked, or committing a mutated
+`node_modules/` that makes the lockfile a lie.
+
+Run:  python3 scripts/test_repo_hygiene.py
+"""
+
+import json
+import os
+import re
+import subprocess
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+# Licence identifiers that are safe to redistribute in a binary-ish artifact.
+PERMISSIVE = {"MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "BlueOak-1.0.0", "0BSD"}
+COPYLEFT = {"GPL-2.0", "GPL-3.0", "AGPL-3.0", "LGPL-2.1", "LGPL-3.0", "MPL-2.0", "SSPL-1.0"}
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class RepoHygieneTest(unittest.TestCase):
+    def test_node_modules_is_not_tracked(self):
+        proc = subprocess.run(
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True
+        )
+        if proc.returncode != 0:
+            self.skipTest("not a git checkout")
+        tracked = [f for f in proc.stdout.splitlines() if "node_modules/" in f]
+        if tracked:
+            # A committed node_modules breaks `npm ci` and misrepresents the
+            # tree, which is mutated post-install by fix-linter-esm.js.
+            self.fail(f"node_modules is tracked ({len(tracked)} files), e.g. {tracked[:3]}")
+
+    def test_python_bytecode_is_not_tracked(self):
+        """Stray .pyc files are build noise and must never reach the repo."""
+        proc = subprocess.run(
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True
+        )
+        if proc.returncode != 0:
+            self.skipTest("not a git checkout")
+        tracked = [
+            f
+            for f in proc.stdout.splitlines()
+            if "__pycache__/" in f or f.endswith((".pyc", ".pyo"))
+        ]
+        self.assertEqual(
+            tracked, [], f"Python bytecode is tracked, e.g. {tracked[:3]}"
+        )
+
+    def test_python_bytecode_is_gitignored(self):
+        """A .gitignore rule stops the noise coming back."""
+        check = subprocess.run(
+            ["git", "check-ignore", "-q", "scripts/__pycache__/x.pyc"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        if check.returncode == 128:
+            self.skipTest("not a git checkout")
+        self.assertEqual(
+            check.returncode, 0, "__pycache__ is not gitignored"
+        )
+
+    def test_lockfile_exists_and_is_not_ignored(self):
+        """npm ci in CI requires the lockfile to be committable."""
+        path = os.path.join(ROOT, "lsp", "package-lock.json")
+        self.assertTrue(os.path.isfile(path), "lsp/package-lock.json must exist for npm ci")
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", "lsp/package-lock.json"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode == 128:
+            self.skipTest("not a git checkout")
+        self.assertNotEqual(
+            proc.returncode, 0, "lsp/package-lock.json is gitignored; npm ci cannot work in CI"
+        )
+
+    def test_no_advertised_latest_download_url(self):
+        """A prerelease-only repo 404s on /releases/latest/."""
+        offenders = []
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "build"}]
+            for name in filenames:
+                if not name.endswith((".md", ".sh", ".yml", ".yaml")):
+                    continue
+                path = os.path.join(dirpath, name)
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        text = fh.read()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                for match in re.finditer(r"releases/latest/download/[^\s`'\")]*", text):
+                    line_start = text.rfind("\n", 0, match.start()) + 1
+                    line = text[line_start : text.find("\n", match.start())]
+                    # Explanatory mentions are fine; an advertised command is not.
+                    if "curl" in line or "wget" in line:
+                        offenders.append(f"{os.path.relpath(path, ROOT)}: {line.strip()}")
+        self.assertEqual(
+            offenders, [], "these advertise a URL that a prerelease repo cannot serve"
+        )
+
+    def test_release_assets_match_installer_expectations(self):
+        """The installer downloads these exact names; the workflow must ship them."""
+        workflow = read(".github/workflows/release.yml")
+        installer = read("install.sh")
+        for asset in ("psl-fresh.tar.gz", "psl-fresh.tar.gz.sha256"):
+            self.assertIn(asset, workflow, f"workflow does not publish {asset}")
+        # The installer builds the checksum name from TARBALL, so assert on the
+        # two halves it actually constructs rather than the joined string.
+        self.assertIn('TARBALL="psl-fresh.tar.gz"', installer)
+        self.assertIn('CHECKSUM="$TARBALL.sha256"', installer)
+        self.assertIn("$CHECKSUM", installer, "installer must actually fetch the checksum")
+
+    def test_every_bundled_dependency_has_a_permissive_licence(self):
+        """Every package the release tarball contains must be redistributable."""
+        nm = os.path.join(ROOT, "lsp", "node_modules")
+        if not os.path.isdir(nm):
+            self.skipTest("lsp/node_modules not installed")
+
+        seen = {}
+        for entry in sorted(os.listdir(nm)):
+            candidates = []
+            if entry.startswith("@"):
+                for inner in os.listdir(os.path.join(nm, entry)):
+                    candidates.append(os.path.join(entry, inner))
+            else:
+                candidates.append(entry)
+
+            for rel in candidates:
+                pkg_json = os.path.join(nm, rel, "package.json")
+                if not os.path.isfile(pkg_json):
+                    continue
+                with open(pkg_json, encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                seen[rel] = meta.get("license") or meta.get("licenses") or "UNKNOWN"
+
+        self.assertTrue(seen, "no packages found to audit")
+        bad = {}
+        for name, lic in seen.items():
+            if isinstance(lic, list):
+                lic = " OR ".join(str(x) for x in lic)
+            normalised = str(lic).replace("(", "").replace(")", "").strip()
+            if normalised in COPYLEFT:
+                bad[name] = normalised
+            elif normalised not in PERMISSIVE:
+                bad[name] = f"unrecognised: {normalised}"
+        self.assertEqual(bad, {}, f"non-redistributable or unknown licences: {bad}")
+
+    def test_bundled_dependencies_ship_their_licence_text(self):
+        """MIT/ISC require the notice to travel with the code."""
+        nm = os.path.join(ROOT, "lsp", "node_modules")
+        if not os.path.isdir(nm):
+            self.skipTest("lsp/node_modules not installed")
+
+        missing = []
+        for entry in sorted(os.listdir(nm)):
+            rels = (
+                [os.path.join(entry, i) for i in os.listdir(os.path.join(nm, entry))]
+                if entry.startswith("@")
+                else [entry]
+            )
+            for rel in rels:
+                base = os.path.join(nm, rel)
+                if not os.path.isfile(os.path.join(base, "package.json")):
+                    continue
+                names = {f.lower() for f in os.listdir(base)}
+                if not any(n.startswith(("license", "licence", "copying")) for n in names):
+                    missing.append(rel)
+        self.assertEqual(missing, [], f"these ship no licence file: {missing}")
+
+    def test_root_licence_enumerates_bundled_third_party_code(self):
+        text = read("LICENSE")
+        for needle in ("psl-parser", "psl-linter", "graceful-fs", "minimatch"):
+            self.assertIn(
+                needle, text, f"root LICENSE must name {needle}, which ships in the tarball"
+            )
+
+    def test_no_employer_name_in_readme_prose(self):
+        """Organisation names may appear in licence files, not in the README."""
+        readme = read("README.md")
+        for table in re.finditer(r"ing-bank", readme, re.IGNORECASE):
+            start = readme.rfind("\n", 0, table.start()) + 1
+            line = readme[start : readme.find("\n", table.start())]
+            # A licence/attribution URL is acceptable; prose is not.
+            self.assertIn(
+                "github.com",
+                line,
+                f"employer named in README prose: {line.strip()}",
+            )
+
+    def test_workflows_are_valid_yaml(self):
+        yq = shutil_which("yq")
+        if not yq:
+            self.skipTest("yq not installed")
+        wf_dir = os.path.join(ROOT, ".github", "workflows")
+        for name in sorted(os.listdir(wf_dir)):
+            if not name.endswith((".yml", ".yaml")):
+                continue
+            proc = subprocess.run(
+                [yq, "e", ".", os.path.join(wf_dir, name)], capture_output=True, text=True
+            )
+            self.assertEqual(proc.returncode, 0, f"{name}: {proc.stderr}")
+
+    def test_readme_documents_every_env_override(self):
+        readme = read("README.md")
+        installer = read("install.sh")
+        declared = set(re.findall(r"PSL_FRESH_[A-Z_]+", installer))
+        for var in sorted(declared):
+            self.assertIn(var, readme, f"{var} is supported but undocumented in README")
+
+    def test_ci_workflow_exists_and_runs_the_shared_suite(self):
+        """CI must call the same runner a human does, not a parallel copy."""
+        ci = read(".github/workflows/ci.yml")
+        self.assertIn("scripts/run-tests.sh", ci, "CI should invoke the shared test runner")
+        self.assertIn("pull_request", ci, "CI must run on pull requests")
+
+    def test_release_workflow_uses_the_shared_assembler(self):
+        """Inline assembly is how a release ships something untested."""
+        release = read(".github/workflows/release.yml")
+        self.assertIn("scripts/assemble-release.sh", release)
+        self.assertIn("scripts/run-tests.sh", release, "releases must be gated on the suite")
+
+    def test_ci_runs_a_dependency_audit(self):
+        """The audit rule is only enforced by a machine, not by good intentions."""
+        ci = read(".github/workflows/ci.yml")
+        self.assertIn("npm audit", ci, "CI should run npm audit")
+        self.assertIn("--audit-level=high", ci)
+
+    def test_known_moderate_advisory_is_documented(self):
+        """An unfixable advisory must be recorded, not silently tolerated."""
+        readme = read("README.md")
+        self.assertIn("Dependency audit", readme)
+        self.assertIn("minimatch", readme)
+        self.assertIn("makeRe", readme, "document why the fix is unavailable")
+        # The exception must point at the upstream tracker, or it is just a
+        # comment nobody will find again.
+        self.assertIn(
+            "ing-bank/psl-linter/issues",
+            readme,
+            "link the upstream issue that tracks the exception",
+        )
+
+    def test_ci_has_a_single_stable_required_check(self):
+        """Branch protection names one context; the matrix must not leak into it."""
+        ci = read(".github/workflows/ci.yml")
+        self.assertIn("ci-required", ci)
+        # The required context must be a job with no matrix of its own.
+        block = ci.split("ci-required:", 1)[1]
+        self.assertNotIn("matrix:", block.split("runs-on", 1)[1])
+
+
+def shutil_which(name):
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        cand = os.path.join(d, name)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

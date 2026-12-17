@@ -12,5 +12,8 @@
     "@profile-psl/psl-parser": "0.1.0",
     "@profile-psl/psl-linter": "2.1.0"
   },
+  "devDependencies": {
+    "ajv": "^8.17.1"
+  },
   "license": "MIT"
 }

@@ -38,9 +38,16 @@ Full text: `packages/psl/grammars/LICENSE`.
 
 ### `@profile-psl/psl-parser`, `@profile-psl/psl-linter`
 
-Consumed as npm dependencies by `lsp/`; not vendored into this repository.
-Both are MIT-licensed by ing-bank. Their own licence files ship inside the
-packages under `lsp/node_modules/`.
+Consumed as npm dependencies by `lsp/`. Not vendored into this repository, but
+they — and their transitive dependencies — are redistributed inside the release
+tarball so that installing needs no npm. Both are MIT-licensed by ing-bank.
+Their own licence files ship inside the packages.
+
+The transitive dependencies bundled in the release artifact are all
+permissively licensed: `fs-extra`, `jsonfile`, `universalify`, `jsonc-parser`,
+`commander`, `brace-expansion` and `balanced-match` are MIT; `minimatch` is
+ISC; `graceful-fs` is Blue Oak 1.0.0. Each one ships its own licence file in
+the tarball. No copyleft-licensed code is included.
 
 ### Fresh
 
