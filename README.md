@@ -20,6 +20,76 @@ The grammar is a port of the TextMate grammar from the
 
 ---
 
+## How it works
+
+The extension is two independent halves, and they fail separately. That is why
+you can get highlighting with no diagnostics, or diagnostics with broken
+colour.
+
+- **Static half — colouring only.** `.sublime-syntax` grammars, loaded by
+  Fresh's Rust/syntect highlighter. They have no understanding of the code:
+  they match spans. No Node involved.
+- **Dynamic half — language intelligence.** A Node language server speaking
+  LSP over stdio, spawned by the editor. It parses with the bundled
+  `@profile-psl/psl-parser` and lints with `@profile-psl/psl-linter`; this is
+  where diagnostics, hover, completion and definition come from.
+
+MUMPS gets the static half only — `merge-config.py` registers a server under the
+PSL language key alone, because the bundled parser and linter are PSL-only.
+
+**Install time** — what `install.sh` does, with no npm or pip:
+
+```mermaid
+flowchart TB
+    CURL["curl -fsSL …/install.sh | sh"]
+    VERIFY["download tarball<br/>verify SHA-256"]
+    UNPACK["unpack to<br/>~/.local/share/psl-fresh/"]
+    PACKS["packs →<br/>~/.config/fresh/languages/packages/"]
+    MERGE["merge-config.py<br/>JSONC-aware, backs up first"]
+    CONFIG["~/.config/fresh/config.json<br/>languages[lang] · lsp[lang]"]
+
+    CURL --> VERIFY --> UNPACK
+    UNPACK --> PACKS
+    UNPACK --> MERGE --> CONFIG
+```
+
+**Runtime** — the two halves, meeting only in the editor:
+
+```mermaid
+flowchart LR
+    subgraph staticside["Static half — no Node"]
+        SYNTAX["*.sublime-syntax"]
+    end
+
+    subgraph dynamicside["Dynamic half — node, stdio"]
+        SERVER["lsp/server.js"]
+    end
+
+    EDITOR["Fresh editor"]
+
+    SYNTAX -->|"colour spans"| EDITOR
+    EDITOR -->|"open, edit, cursor"| SERVER
+    SERVER -->|"diagnostics, hover, jump"| EDITOR
+```
+
+Inside `lsp/server.js` the chain is one-directional: `parseText()` produces an
+AST, `getDiagnostics()` decorates it, and every feature handler (`hover`,
+`definition`, `completion`, `documentSymbol`, `signatureHelp`) reads that same
+in-memory AST. Nothing is re-read from disk, and nothing crosses files.
+
+Three details the diagrams cannot show:
+
+- **Diagnostics are the linter's, not ours.** The server is a thin adapter. It
+  wraps a linter *crash* into an error diagnostic rather than letting it look
+  like "no problems found".
+- **The LSP entry is matched by `name`, not index.** `merge-config.py` writes
+  `lsp[language]` as an array and replaces only its own `psl-lsp` entry, so a
+  server you configured yourself is left alone. Destructive edits are avoided;
+  the file is backed up before any write.
+- **The language key is the lowercased grammar `name:`** — `"profile scripting
+  language"` — not the package id. This is the single most common mis-wiring,
+  and the failure is silent: `No LSP server configured for language: ...`.
+
 ## What's here
 
 ```
@@ -268,6 +338,7 @@ or over a real LSP pipe on this machine.
 | **Diagnostics panel shows real messages** | `Diagnostics (Current File)` lists `[E] 12:13 Label "Main" does not start with lowercase.` plus three `[W]` doc/separator/spacing warnings |
 | **Document symbols work via the editor** | `LSP` → *Go to LSP Symbol* returned `[method] Main  public void Main()`; log: `method=textDocument/documentSymbol` |
 | Folding works | `▾` fold markers on block comments and braces, from the grammar's rules |
+| **Hover, definition and completion work through the editor UI** | `Alt+K` on the `STORE` declaration rendered its signature `STORE(ID, RCTN, RNAME)` beneath the linter messages; `F12` on `runASampleJob` printed `Jumped to definition at …/Sample.PROC:3` and moved the cursor from Col 17 to Col 13; `Ctrl+Space` listed `if, else, for, while, do, quit, job, catch, return, throw, set, kill, lock` |
 | **MUMPS grammar detects and highlights `.m`** | with the config override, the test file opens as `MUMPS`; `SET`/`WRITE`/`DO`/`QUIT`/`NEW`/`FOR`/`KILL` scoped as commands, `^TMP`/`^STRUTIL` as globals, `$HOROLOG` as intrinsic, strings and `!` format controls correct, `;` comments correct |
 | **MUMPS highlights `.mac` / `.int` without any override** | a `.mac` file opened as `MUMPS` from the pack alone — only `.m` needs the pin |
 
@@ -289,7 +360,7 @@ The server itself is correct — driven over a raw pipe it republishes on
 `didChange` (2 diagnostics → 1 after renaming the label). The gap is entirely
 on the host side. **Restart the language server to refresh diagnostics.**
 
-### Verified over a raw LSP pipe (not yet exercised through the UI)
+### Verified over a raw LSP pipe
 
 | Item | Result |
 |---|---|
@@ -318,6 +389,14 @@ node test/smoke.js     # 12/12 checks passed
   the docs still mark unfinished. Not implemented here.
 - **Cross-file features.** No workspace references, workspace symbols, or
   semantic rename. The parser builds no reference graph.
+- **Label-level navigation.** `definition()` and `hover()` match the token under
+  the cursor against members of the parser's `#PACKAGE` / `#CLASSDEF` model.
+  A legacy MUMPS-style label or reference (`STORE(ID,RCTN,RNAME)`,
+  `$$NEXT^PSLSEQ("ENROLL")`) is not a member, so `F12` on a *reference* reports
+  *No definition found* and hover reports *No hover information available*,
+  while both work on the declaration itself. Same-file, member-based resolution
+  only — not a transport fault. No test currently pins this behaviour in either
+  direction.
 - **Formatting / range formatting.** No PSL formatter exists in the reference
   implementation, so there was nothing to derive one from.
 - **Lint config file support.** The server always runs the linter's default
@@ -349,11 +428,6 @@ do **not** parse into members, so they yield no diagnostics either.
   active (fold markers come from them), but coloured spans were not compared
   against the reference by eye. Syntect mis-highlights silently rather than
   erroring, so this wants a human looking at a real file.
-- **Hover / definition / completion through the editor UI.** All four returned
-  correct data over a raw LSP pipe; only documentSymbol was driven from the UI.
-  A hover attempt in the TUI returned `No hover information available` because
-  the cursor was not on a member token — the request itself was correct
-  (`Hover request: ... line=1, byte_col=12`), the server's answer was `null`.
 - **Behaviour on a real workspace.** Diagnostics were exercised against
   synthetic files. Rule severity/frequency on genuine code — and anything
   needing the host element index — is unknown.
