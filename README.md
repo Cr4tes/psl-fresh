@@ -223,6 +223,12 @@ Node is needed only by the language server. If it is missing, the installer
 still installs both grammars and prints a warning — highlighting works, but
 diagnostics, hover and completion do not.
 
+Node **20 or newer** is required to run the language server **sandboxed**. On
+Node 20 and 21 the permission model exists as `--experimental-permission`; from
+Node 24 the stable `--permission` spelling is used. The installer detects the
+flag by asking the binary rather than parsing its version, so both work. On
+older Node the server still runs, unconfined, and the installer says so.
+
 Restart Fresh afterwards; grammars are read at startup.
 
 The steps below document what the installer does, for anyone installing by hand
@@ -479,8 +485,10 @@ server fails to start for everyone.
 
 `.github/workflows/ci.yml` runs on every push and every pull request:
 
-- `test` — the suite above on Node 18, 20 and 22, since 18 is the documented
-  floor and a newer-than-18 API would otherwise only surface for users.
+- `test` — the suite above on Node 22 and 24, since 22 is the documented
+  floor and a newer-than-22 API would otherwise only surface for users. The
+  sandbox suites run here too; on Node 22 that exercises the
+  `--experimental-permission` spelling, on 24 the stable `--permission` one.
 - `lint` — `sh -n` over the shell scripts, `py_compile` over Python,
   `node --check` over JavaScript, the workflow YAML parsed, and `install.sh`
   checked for `#!/bin/sh` plus bashisms that would break under `dash`.

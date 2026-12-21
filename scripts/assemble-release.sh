@@ -43,6 +43,20 @@ rm -rf "$STAGE/lsp/test" "$STAGE/lsp/scripts"
 rm -f "$STAGE/packages"/test_*.py
 rm -rf "$STAGE/packages/__pycache__"
 
+# Drop the dev-only dependency tree. lsp/package.json declares ajv as a
+# devDependency for validate-manifest.js, a maintainer tool that is neither
+# shipped nor run at install time, and the release workflow installs with
+# `npm ci` WITHOUT --omit=dev so it is fully present in the checkout. Copying
+# node_modules wholesale therefore shipped ~3 MB of ajv and its transitive
+# deps that no shipped code path ever loads. Pruning here is safe because the
+# server's runtime closure is only fs-extra, minimatch and the two
+# @profile-psl packages; lsp/test/smoke.js and perm-sandbox.js prove it on the
+# pruned tree.
+for pkg in ajv ajv-formats fast-deep-equal fast-uri json-schema-traverse require-from-string; do
+    rm -rf "$STAGE/lsp/node_modules/$pkg"
+done
+rm -f "$STAGE/lsp/package-lock.json" "$STAGE/lsp/validate-manifest.js"
+
 # Sanity: a release with no grammar or no server is not a release.
 [ -f "$STAGE/packages/psl/grammars/psl.sublime-syntax" ] || die "PSL grammar missing from stage"
 [ -f "$STAGE/packages/mumps/grammars/mumps.sublime-syntax" ] || die "MUMPS grammar missing from stage"

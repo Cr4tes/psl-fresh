@@ -51,7 +51,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
 
       # CI does not trigger on tags, so a tag cut from a commit that never went
       # through a branch push would publish without this gate. Audit here too,

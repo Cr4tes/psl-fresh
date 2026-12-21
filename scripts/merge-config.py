@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 
@@ -35,6 +36,44 @@ PACKS = [
     ("psl", PSL_LANG, DEFAULT_PSL_EXTENSIONS),
     ("mumps", MUMPS_LANG, DEFAULT_MUMPS_EXTENSIONS),
 ]
+
+
+def _node_accepts(node, flags):
+    """True if this node binary accepts these flags.
+
+    Feature detection, not a version parse: the permission model shipped in
+    Node 20 as --experimental-permission and was renamed --permission in Node
+    24, and patch releases have moved such flags before. Asking the binary is
+    the only way to be sure it both parses the flag and starts under it.
+    """
+    try:
+        return subprocess.run(
+            [node, *flags, "-e", ""],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def sandbox_args(node, server_js):
+    """Flags that confine the language server to reading its own install dir.
+
+    The server receives document text over stdio (the editor reads the files),
+    so it never needs to read the user's workspace. Confining it means that a
+    flaw in the parser, or in a bundled dependency, cannot open a socket, spawn
+    a shell, write anywhere, or read outside the install tree. Verified by
+    lsp/test/perm-sandbox.js and lsp/test/perm-controls.js.
+
+    Returns [] when the node on PATH has no permission model (Node < 20), in
+    which case the server starts unsandboxed rather than not at all.
+    """
+    install_dir = os.path.dirname(os.path.abspath(server_js))
+    for flag in ("--permission", "--experimental-permission"):
+        if _node_accepts(node, [flag]):
+            return [flag, f"--allow-fs-read={install_dir}"]
+    return []
 
 
 def grammar_extensions(install_root, pack, fallback):
@@ -175,6 +214,15 @@ def main(argv):
         sys.stderr.write(f"error: 'lsp' in {config_path} is not an object.\n")
         return 3
     servers = lsp.setdefault(PSL_LANG, [])
+    # The server is confined to reading its own install tree. `node` on PATH may
+    # predate the permission model, so this is detected rather than assumed; an
+    # unsupported node yields no extra flags and an unconfined server.
+    confine = sandbox_args("node", server_js)
+    if not confine:
+        sys.stderr.write(
+            "note: this node has no permission model (Node < 20); the language "
+            "server will run unconfined.\n"
+        )
     if not isinstance(servers, list):
         sys.stderr.write(
             f"warning: lsp[{PSL_LANG!r}] is not a list; leaving it untouched.\n"
@@ -183,7 +231,7 @@ def main(argv):
     else:
         wanted = {
             "command": "node",
-            "args": [server_js, "--stdio"],
+            "args": [*confine, server_js, "--stdio"],
             "enabled": True,
             "name": "psl-lsp",
             "auto_start": True,

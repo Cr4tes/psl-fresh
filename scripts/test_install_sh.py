@@ -171,6 +171,44 @@ class InstallerTest(unittest.TestCase):
         # Node check), but the message must be honest about it.
         self.assertNotIn("enabled (node", proc.stdout)
 
+    def test_warns_when_node_is_below_the_documented_floor(self):
+        """The floor is enforced at install time, not just promised in docs.
+
+        Below Node 20 there is no permission model, so the installed server is
+        unconfined. That is a security-relevant difference the user must be
+        told about, not a silent degrade.
+        """
+        fakebin = os.path.join(self.tmp, "fakebin")
+        os.makedirs(fakebin)
+        stub = os.path.join(fakebin, "node")
+        with open(stub, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\necho v18.20.4\n")
+        os.chmod(stub, 0o755)
+
+        proc = self.run_installer(
+            PATH=fakebin + os.pathsep + os.environ.get("PATH", "")
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("v18.20.4", proc.stdout)
+        self.assertIn("older than 22", proc.stdout)
+        self.assertIn("WITHOUT", proc.stdout)
+
+    def test_does_not_warn_on_a_supported_node(self):
+        """Both directions: a modern Node must stay quiet about the floor."""
+        fakebin = os.path.join(self.tmp, "fakebin")
+        os.makedirs(fakebin)
+        stub = os.path.join(fakebin, "node")
+        with open(stub, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\necho v22.11.0\n")
+        os.chmod(stub, 0o755)
+
+        proc = self.run_installer(
+            PATH=fakebin + os.pathsep + os.environ.get("PATH", "")
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("enabled (node v22.11.0)", proc.stdout)
+        self.assertNotIn("older than 22", proc.stdout)
+
     def test_second_run_is_a_noop_without_force(self):
         self.assertEqual(self.run_installer().returncode, 0)
         second = self.run_installer()

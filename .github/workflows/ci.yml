@@ -22,10 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 18 is the floor the README documents; 20 is the release build; 22 is
-        # current LTS. Testing all three catches an accidental newer-than-18
-        # API before a user with an older Node finds it.
-        node: ["18", "20", "22"]
+        # 22 is the documented floor (oldest line still receiving security
+        # fixes: 20 reached end of life on 2026-04-30). 24 is current LTS.
+        # Both carry a permission model, so the sandbox suites really run here:
+        # on 22 via --experimental-permission, on 24 via the stable
+        # --permission. Nothing older is supported, because an unconfined
+        # language server is exactly what the sandbox exists to prevent.
+        node: ["22", "24"]
 
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +74,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Shell syntax
         run: |

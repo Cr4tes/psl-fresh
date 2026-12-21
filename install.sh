@@ -129,10 +129,25 @@ elif ! command -v node >/dev/null 2>&1; then
     say "warning: node was not found on PATH."
     say "         Syntax highlighting will work; the PSL language server"
     say "         (diagnostics, hover, completion) will not start."
-    say "         Install Node 18+ and re-run, or add the lsp entry by hand."
+    say "         Install Node 22+ and re-run, or add the lsp entry by hand."
 else
     NODE_VERSION="$(node --version 2>/dev/null || echo unknown)"
-    say "lsp:      enabled (node $NODE_VERSION)"
+    # The language server is sandboxed via Node's permission model (Node 20+).
+    # Below that it still starts, but with no confinement at all, which is the
+    # opposite of what the installer is supposed to guarantee. Warn loudly
+    # rather than refuse: highlighting is unaffected and a hard failure would
+    # strand users on a working-enough setup.
+    NODE_MAJOR="$(printf '%s' "$NODE_VERSION" | sed -n 's/^v\([0-9][0-9]*\).*/\1/p')"
+    if [ -n "$NODE_MAJOR" ] && [ "$NODE_MAJOR" -lt 22 ]; then
+        say "lsp:      enabled (node $NODE_VERSION)"
+        say ""
+        say "warning: node $NODE_VERSION is older than 22, the version this"
+        say "         project supports. The language server will run WITHOUT"
+        say "         the sandbox that keeps it confined to its own directory."
+        say "         Upgrade to Node 22 or newer to get the sandboxed server."
+    else
+        say "lsp:      enabled (node $NODE_VERSION)"
+    fi
 fi
 
 # --- receipt ---------------------------------------------------------------

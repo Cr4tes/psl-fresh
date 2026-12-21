@@ -24,7 +24,9 @@ standard is applied to the docs, the tests and the release notes alike.
 
 ## Setting up
 
-You need Node (18 or newer — 18 is the documented floor, 20 is what the release
+You need Node (22 or newer. The language server runs sandboxed under Node's
+permission model, which needs at least Node 20; 22 is the documented floor
+because it is the oldest version still receiving security fixes).
 builds with) and Python 3 for the test suites.
 
 ```sh
@@ -79,7 +81,7 @@ because imports were failing, not because the assertion worked.
 
 Every push and pull request runs `.github/workflows/ci.yml`:
 
-- **`test`** — the suite above on Node 18, 20 and 22.
+- **`test`** — the suite above on Node 22 and 24.
 - **`lint`** — `sh -n` over the shell scripts, `py_compile` over Python,
   `node --check` over JavaScript, workflow YAML parsed, and `install.sh`
   checked for `#!/bin/sh` plus bashisms that would break under `dash`.

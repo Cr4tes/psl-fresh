@@ -42,9 +42,34 @@ FORBIDDEN_PREFIXES = [
     "psl-fresh/.github",
     "psl-fresh/lsp/test",
     "psl-fresh/lsp/scripts",
+    "psl-fresh/lsp/validate-manifest.js",
     "psl-fresh/scripts/test_",
     "psl-fresh/packages/test_",
     "psl-fresh/__pycache__",
+]
+
+# ajv and its transitive closure are a devDependency of validate-manifest.js,
+# a maintainer tool that is never shipped and never run at install time. The
+# release workflow installs with plain `npm ci`, so they are present in the
+# checkout; copying node_modules wholesale shipped ~3 MB of unreachable code in
+# every tarball until assemble-release.sh started pruning them. Guard it here so
+# the optimisation cannot silently regress.
+PRUNED_DEV_PACKAGES = [
+    "ajv",
+    "ajv-formats",
+    "fast-deep-equal",
+    "fast-uri",
+    "json-schema-traverse",
+    "require-from-string",
+]
+
+# What the language server actually loads at runtime. Pruning must never touch
+# these, so the release test asserts both directions.
+RUNTIME_PACKAGES = [
+    "fs-extra",
+    "minimatch",
+    "@profile-psl/psl-parser",
+    "@profile-psl/psl-linter",
 ]
 
 
@@ -65,6 +90,20 @@ class AssembleReleaseTest(unittest.TestCase):
         os.makedirs(os.path.join(cls.root, "lsp", "node_modules", "stub"), exist_ok=True)
         with open(os.path.join(cls.root, "lsp", "node_modules", "stub", "package.json"), "w") as fh:
             fh.write('{"name":"stub","version":"1.0.0","license":"MIT"}')
+
+        # The pruning assertions need both sides present in the fake tree:
+        # runtime packages that MUST survive and dev packages that MUST be
+        # dropped. Otherwise "nothing was pruned" and "everything was pruned"
+        # would look identical to the test.
+        for pkg in RUNTIME_PACKAGES + PRUNED_DEV_PACKAGES:
+            d = os.path.join(cls.root, "lsp", "node_modules", pkg)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "package.json"), "w") as fh:
+                fh.write('{"name":"%s","version":"1.0.0","license":"MIT"}' % pkg)
+            # Licence files must travel with the code, so the fixture needs one
+            # per package the way a real install has one.
+            with open(os.path.join(d, "LICENSE"), "w") as fh:
+                fh.write("fixture license for %s\n" % pkg)
 
         cls.proc = subprocess.run(
             ["sh", SCRIPT, cls.root, VERSION, cls.out], capture_output=True, text=True
@@ -110,6 +149,24 @@ class AssembleReleaseTest(unittest.TestCase):
     def test_does_not_ship_git_metadata(self):
         leaked = [n for n in self.members() if "/.git" in n or n.startswith("psl-fresh/.git")]
         self.assertEqual(leaked, [], "release contains git metadata")
+
+    def test_does_not_ship_dev_only_dependencies(self):
+        """The runtime closure is fs-extra, minimatch and @profile-psl only."""
+        names = self.members()
+        for pkg in PRUNED_DEV_PACKAGES:
+            leaked = [
+                n for n in names
+                if n.startswith(f"psl-fresh/lsp/node_modules/{pkg}/")
+                or n == f"psl-fresh/lsp/node_modules/{pkg}"
+            ]
+            self.assertEqual(leaked, [], f"release leaked dev dependency {pkg}")
+
+    def test_ships_the_runtime_dependencies(self):
+        """Pruning must not have removed something the server actually loads."""
+        names = self.members()
+        for pkg in RUNTIME_PACKAGES:
+            present = [n for n in names if n.startswith(f"psl-fresh/lsp/node_modules/{pkg}/")]
+            self.assertTrue(present, f"runtime dependency {pkg} is missing from the release")
 
     def test_does_not_ship_python_bytecode(self):
         leaked = [n for n in self.members() if "__pycache__" in n or n.endswith(".pyc")]

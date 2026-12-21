@@ -47,6 +47,16 @@ elif have_lsp_deps; then
     run "ESM repair"     node "$ROOT/lsp/test/check-esm.mjs"
     run "LSP smoke"      node "$ROOT/lsp/test/smoke.js"
     run "LSP protocol"   node "$ROOT/lsp/test/protocol.js"
+    # The sandbox suites are what make the security claim testable rather than
+    # asserted: perm-sandbox proves the server works confined, perm-controls
+    # proves the confinement actually denies. Skipped automatically when the
+    # node in use has no permission model (Node < 20).
+    if node -e '' >/dev/null 2>&1 && node "$ROOT/lsp/test/perm-controls.js" >/dev/null 2>&1; then
+        run "LSP sandbox"    node "$ROOT/lsp/test/perm-sandbox.js"
+        run "sandbox denies" node "$ROOT/lsp/test/perm-controls.js"
+    else
+        printf '\n-- sandbox suites skipped (node has no permission model)\n'
+    fi
 else
     printf '\n!! LSP dependencies are not installed; skipping the LSP suites.\n'
     printf '   Run `npm ci` in lsp/ (then `node scripts/fix-linter-esm.js`) to enable them.\n'

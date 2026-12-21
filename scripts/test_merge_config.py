@@ -76,7 +76,12 @@ class MergerTest(unittest.TestCase):
         self.assertIsInstance(servers, list)
         ours = [s for s in servers if s["name"] == "psl-lsp"]
         self.assertEqual(len(ours), 1)
-        self.assertTrue(ours[0]["args"][0].endswith(os.path.join("lsp", "server.js")))
+        # Sandbox flags may precede the script, so assert the script is present
+        # in argv rather than fixed at index 0.
+        self.assertTrue(
+            any(a.endswith(os.path.join("lsp", "server.js")) for a in ours[0]["args"]),
+            ours[0]["args"],
+        )
 
     def test_preserves_foreign_lsp_server(self):
         """Another server for the same language must survive untouched."""
@@ -99,7 +104,10 @@ class MergerTest(unittest.TestCase):
         self.assertEqual(self.run_merger().returncode, 0)
         servers = self.read_json()["lsp"][PSL_LANG]
         self.assertEqual(servers[0]["name"], "psl-lsp")
-        self.assertTrue(servers[0]["args"][0].endswith(os.path.join("lsp", "server.js")))
+        self.assertTrue(
+            any(a.endswith(os.path.join("lsp", "server.js")) for a in servers[0]["args"]),
+            servers[0]["args"],
+        )
         self.assertEqual(servers[1], foreign, "foreign server must keep its position")
 
     def test_is_idempotent(self):
@@ -118,6 +126,36 @@ class MergerTest(unittest.TestCase):
         proc = self.run_merger()
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(self.read_json()["theme"], "dark")
+
+    def test_lsp_entry_is_confined_when_node_supports_it(self):
+        """The installed server entry must be sandboxed, not merely confined by trust.
+
+        Node's permission model is feature-detected, so the assertion is
+        conditional: on a node with no model the entry is unsandboxed and this
+        test would be asserting something untrue. lsp/test/perm-controls.js is
+        what proves the flags actually deny.
+        """
+        self.run_merger()
+        args = self.read_json()["lsp"][PSL_LANG][0]["args"]
+
+        def accepts(flag):
+            return subprocess.run(
+                ["node", flag, "-e", ""], capture_output=True
+            ).returncode == 0
+
+        if not accepts("--permission") and not accepts("--experimental-permission"):
+            self.skipTest("node on PATH has no permission model")
+
+        flags = [a for a in args if a.startswith("--permission")]
+        self.assertTrue(flags, args)
+        allow = [a for a in args if a.startswith("--allow-fs-read=")]
+        self.assertTrue(allow, args)
+        # The grant must be the install tree, not / or $HOME.
+        for a in allow:
+            path = a.split("=", 1)[1]
+            self.assertNotEqual(path, "/")
+            self.assertNotEqual(path, os.path.expanduser("~"))
+            self.assertTrue(path.endswith("lsp"), path)
 
     def test_comment_like_text_inside_strings_survives(self):
         """A naive comment stripper would eat this value."""
