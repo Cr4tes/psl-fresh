@@ -132,7 +132,7 @@ elif ! command -v node >/dev/null 2>&1; then
     say "         Install Node 22+ and re-run, or add the lsp entry by hand."
 else
     NODE_VERSION="$(node --version 2>/dev/null || echo unknown)"
-    # The language server is sandboxed via Node's permission model (Node 20+).
+    # The language server is sandboxed via Node's permission model (Node 22+).
     # Below that it still starts, but with no confinement at all, which is the
     # opposite of what the installer is supposed to guarantee. Warn loudly
     # rather than refuse: highlighting is unaffected and a hard failure would

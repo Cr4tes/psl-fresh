@@ -223,11 +223,19 @@ Node is needed only by the language server. If it is missing, the installer
 still installs both grammars and prints a warning — highlighting works, but
 diagnostics, hover and completion do not.
 
-Node **20 or newer** is required to run the language server **sandboxed**. On
-Node 20 and 21 the permission model exists as `--experimental-permission`; from
-Node 24 the stable `--permission` spelling is used. The installer detects the
-flag by asking the binary rather than parsing its version, so both work. On
-older Node the server still runs, unconfined, and the installer says so.
+Node **22 or newer** is required to run the language server **sandboxed**. On
+Node 22 the permission model exists as `--experimental-permission`; from Node
+24 the stable `--permission` spelling is used. The installer detects the flag by
+asking the binary rather than parsing its version, so both work. On older Node
+the server still runs, unconfined, and the installer says so.
+
+The sandbox confines **the filesystem and child processes**. It reads only the
+install directory, cannot write outside it, and cannot spawn a process. Network
+access is *not* confined on Node 22 or 24, because those releases ship the
+permission model without a net scope; the server is a stdio language server and
+opens no sockets, so this gap is theoretical rather than exercised. `lsp/test/perm-controls.js`
+checks this every run and reports which of the two outcomes the running Node
+provides, so the limit is measured rather than assumed.
 
 Restart Fresh afterwards; grammars are read at startup.
 
