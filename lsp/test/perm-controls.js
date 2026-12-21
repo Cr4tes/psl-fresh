@@ -10,9 +10,21 @@
 
 const cp = require("child_process");
 const path = require("path");
+const { detect } = require("./perm-flags");
 
 const PROJ = path.resolve(__dirname, "..", "..");
-const FLAGS = ["--permission", `--allow-fs-read=${PROJ}`, "--allow-fs-read=/tmp/psl-test"];
+
+// Node 20/21 spell the flag --experimental-permission; 24 spells it
+// --permission. A hardcoded spelling would make every probe read as
+// "FAILED (other)" on the other half of the matrix instead of DENIED, which
+// looks like a broken control rather than a broken harness.
+const BASE = detect();
+if (!BASE) {
+  console.log("[perm-controls] no permission model on this node; skipping");
+  process.exit(77);
+}
+
+const FLAGS = [...BASE, `--allow-fs-read=${PROJ}`, "--allow-fs-read=/tmp/psl-test"];
 
 const probes = [
   ["network (https)", `require("https").get("https://example.com", () => {})`],

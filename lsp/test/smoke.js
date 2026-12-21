@@ -38,11 +38,37 @@ function send(msg) {
   child.stdin.write(body);
 }
 
+// A dead server must fail the suite, not hang it. Every wait gets a deadline:
+// if the child exits or the timer fires, the pending promise rejects and the
+// run reports which step never answered. Without this a server killed by a
+// bad flag (e.g. --permission on Node 22) blocks until the CI job times out
+// and the log says nothing useful.
+const WAIT_MS = Number(process.env.PSL_TEST_TIMEOUT_MS || 10000);
+let childExit = null;
+
+function deadline(promise, what) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`timed out after ${WAIT_MS}ms waiting for ${what}`));
+    }, WAIT_MS);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
 function request(method, params) {
   const id = nextId++;
   const p = new Promise((resolve) => responses.set(id, resolve));
   send({ jsonrpc: "2.0", id, method, params });
-  return p;
+  return deadline(p, `${method} response`);
 }
 
 function notify(method, params) {
@@ -50,10 +76,22 @@ function notify(method, params) {
 }
 
 function waitForDiagnostics() {
-  return new Promise((resolve) => pending.push(resolve));
+  const p = new Promise((resolve) => pending.push(resolve));
+  return deadline(p, "diagnostics notification");
 }
 
 const child = spawn(process.execPath, [SERVER], { stdio: ["pipe", "pipe", "inherit"] });
+
+child.on("exit", (code, signal) => {
+  childExit = { code, signal };
+  // Nothing will answer now; the per-wait deadlines turn that into a named
+  // failure. Record the exit so a failure message can say why.
+  if (code !== 0) {
+    console.error(
+      `[smoke] server exited early (code=${code} signal=${signal || "none"})`
+    );
+  }
+});
 
 child.stdout.on("data", (chunk) => {
   buffer = Buffer.concat([buffer, chunk]);
