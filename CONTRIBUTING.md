@@ -24,10 +24,9 @@ standard is applied to the docs, the tests and the release notes alike.
 
 ## Setting up
 
-You need Node 22 or newer (the language server runs sandboxed under Node's
-permission model, which exists from Node 20, but 22 is the documented floor
-because it is the oldest version still receiving security fixes), and Python 3
-for the test suites.
+You need Node **22.12 or newer** — the language server loads an ES module
+through `require()`, which is unflagged from 22.12, and 22 is the oldest line
+still receiving security fixes — plus Python 3 for the test suites.
 
 ```sh
 git clone https://github.com/Cr4tes/psl-fresh.git

@@ -48,9 +48,9 @@ class MergerTest(unittest.TestCase):
         with open(self.cfg, encoding="utf-8") as fh:
             return json.load(fh)
 
-    def run_merger(self, install_root=None):
+    def run_merger(self, *extra, install_root=None):
         proc = subprocess.run(
-            [sys.executable, MERGER, self.cfg, install_root or self.tmp],
+            [sys.executable, MERGER, self.cfg, install_root or self.tmp, *extra],
             capture_output=True,
             text=True,
         )
@@ -205,6 +205,38 @@ class MergerTest(unittest.TestCase):
     def test_usage_error_without_arguments(self):
         proc = subprocess.run([sys.executable, MERGER], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 2)
+
+    def test_unknown_flag_is_a_usage_error_and_writes_nothing(self):
+        original = json.dumps({"theme": "dark"})
+        self.write(original)
+        proc = self.run_merger("--frobnicate")
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        with open(self.cfg, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), original)
+        self.assertEqual(self.backups(), [])
+
+    def test_no_lsp_writes_no_server_entry(self):
+        """When the runtime cannot start the server, a dead entry is worse than none."""
+        proc = self.run_merger("--no-lsp")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cfg = self.read_json()
+        self.assertEqual(cfg["languages"][PSL_LANG]["grammar"], PSL_LANG)
+        self.assertNotIn(PSL_LANG, cfg.get("lsp", {}))
+
+    def test_no_lsp_removes_its_own_previous_entry(self):
+        """Re-running with --no-lsp must clean up after an earlier install."""
+        stale = {"name": "psl-lsp", "command": "node", "args": ["/old/server.js"]}
+        foreign = {"name": "keep-me", "command": "x", "args": []}
+        self.write(json.dumps({"lsp": {PSL_LANG: [stale, foreign]}}))
+        self.assertEqual(self.run_merger("--no-lsp").returncode, 0)
+        servers = self.read_json()["lsp"][PSL_LANG]
+        self.assertEqual(servers, [foreign], "foreign server must survive")
+
+    def test_no_lsp_drops_the_language_key_when_nothing_is_left(self):
+        stale = {"name": "psl-lsp", "command": "node", "args": []}
+        self.write(json.dumps({"lsp": {PSL_LANG: [stale]}}))
+        self.assertEqual(self.run_merger("--no-lsp").returncode, 0)
+        self.assertNotIn(PSL_LANG, self.read_json().get("lsp", {}))
 
     def test_non_object_config_is_rejected(self):
         self.write("[1, 2, 3]")

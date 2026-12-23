@@ -9,7 +9,8 @@ into a temporary directory:
   * a clean install produces the expected tree, packs and config
   * the checksum is actually enforced
   * a corrupt archive is refused
-  * PSL_FRESH_NO_LSP skips the server
+  * PSL_FRESH_NO_LSP omits the server entry, and so does a Node too old
+    to start the server at all (issue #5)
   * re-running is a no-op unless forced
   * an existing config's foreign entries survive
 
@@ -163,51 +164,67 @@ class InstallerTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(os.path.isdir(self.installed()))
 
-    def test_no_lsp_skips_the_server(self):
+    def psl_servers(self):
+        cfg = self.read_config()
+        return cfg.get("lsp", {}).get("profile scripting language", [])
+
+    def run_with_node(self, version, **overrides):
+        """Run the installer with a stub `node` reporting exactly `version`."""
+        fakebin = os.path.join(self.tmp, "fakebin-" + version.replace(".", "_"))
+        os.makedirs(fakebin, exist_ok=True)
+        stub = os.path.join(fakebin, "node")
+        with open(stub, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\necho 'v%s'\n" % version)
+        os.chmod(stub, 0o755)
+        return self.run_installer(
+            PATH=fakebin + os.pathsep + os.environ.get("PATH", ""), **overrides
+        )
+
+    def test_no_lsp_writes_no_server_entry(self):
+        """A skipped server must not leave an entry Fresh would fail to start."""
         proc = self.run_installer(PSL_FRESH_NO_LSP="1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("skipped", proc.stdout)
-        # The LSP config entry is still merged (the installer only skips the
-        # Node check), but the message must be honest about it.
-        self.assertNotIn("enabled (node", proc.stdout)
+        self.assertIn("skipped (PSL_FRESH_NO_LSP=1)", proc.stdout)
+        self.assertEqual(self.psl_servers(), [], "no dead server entry may be written")
 
-    def test_warns_when_node_is_below_the_documented_floor(self):
-        """The floor is enforced at install time, not just promised in docs.
+    def test_no_lsp_removes_an_entry_from_an_earlier_install(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        self.assertTrue(self.psl_servers(), "precondition: first run wrote an entry")
+        proc = self.run_installer(PSL_FRESH_NO_LSP="1", PSL_FRESH_FORCE="1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.psl_servers(), [], "the stale entry must be removed")
 
-        Below Node 20 there is no permission model, so the installed server is
-        unconfined. That is a security-relevant difference the user must be
-        told about, not a silent degrade.
+    def test_node_too_old_for_the_server_writes_no_entry(self):
+        """Issue #5: on Node 10 the server dies at require(ESM).
+
+        RHEL 8 ships nodejs 10.24.1, and the old installer recorded the entry
+        anyway, so Fresh retried a crash on every file open. The install must
+        still succeed — highlighting is unaffected — but the entry must not be
+        written and the reason must be printed.
         """
-        fakebin = os.path.join(self.tmp, "fakebin")
-        os.makedirs(fakebin)
-        stub = os.path.join(fakebin, "node")
-        with open(stub, "w", encoding="utf-8") as fh:
-            fh.write("#!/bin/sh\necho v18.20.4\n")
-        os.chmod(stub, 0o755)
-
-        proc = self.run_installer(
-            PATH=fakebin + os.pathsep + os.environ.get("PATH", "")
-        )
+        proc = self.run_with_node("10.24.1")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("v18.20.4", proc.stdout)
-        self.assertIn("older than 22", proc.stdout)
-        self.assertIn("WITHOUT", proc.stdout)
+        self.assertIn("older than 22.12", proc.stdout)
+        self.assertEqual(self.psl_servers(), [])
 
-    def test_does_not_warn_on_a_supported_node(self):
-        """Both directions: a modern Node must stay quiet about the floor."""
-        fakebin = os.path.join(self.tmp, "fakebin")
-        os.makedirs(fakebin)
-        stub = os.path.join(fakebin, "node")
-        with open(stub, "w", encoding="utf-8") as fh:
-            fh.write("#!/bin/sh\necho v22.11.0\n")
-        os.chmod(stub, 0o755)
+    def test_node_22_11_is_still_too_old(self):
+        """22.11 passes a naive major-version test, and cannot start the server.
 
-        proc = self.run_installer(
-            PATH=fakebin + os.pathsep + os.environ.get("PATH", "")
-        )
+        require() may load an ES module only from 22.12; 22.11 throws
+        ERR_REQUIRE_ESM on the same parser package.
+        """
+        proc = self.run_with_node("22.11.0")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("enabled (node v22.11.0)", proc.stdout)
-        self.assertNotIn("older than 22", proc.stdout)
+        self.assertIn("older than 22.12", proc.stdout)
+        self.assertEqual(self.psl_servers(), [])
+
+    def test_node_22_12_enables_the_server(self):
+        """The other side of the boundary: the documented floor must work."""
+        proc = self.run_with_node("22.12.0")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("enabled (node v22.12.0)", proc.stdout)
+        self.assertNotIn("older than", proc.stdout)
+        self.assertTrue(self.psl_servers(), "a supported node must get the entry")
 
     def test_second_run_is_a_noop_without_force(self):
         self.assertEqual(self.run_installer().returncode, 0)

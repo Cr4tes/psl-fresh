@@ -113,40 +113,67 @@ for pack in psl mumps; do
     say "pack:     $FRESH_PACKAGES/$pack"
 done
 
+# --- language server: decide before touching the config --------------------
+
+# A config entry naming a server that cannot start is worse than no entry at
+# all: Fresh tries to launch it on every file open and logs a crash. So the
+# decision is made here and handed to the merger, which writes the entry only
+# when the server will actually run.
+node_can_run_lsp() {
+    # The server requires @profile-psl/psl-parser through require(), and that
+    # package is an ES module. Loading an ES module from require() needs Node
+    # 22.12 or newer (there is no unflagged equivalent before that).
+    _v="$(node --version 2>/dev/null)" || return 1
+    _v="${_v#v}"
+    _major="${_v%%.*}"
+    _rest="${_v#*.}"
+    _minor="${_rest%%.*}"
+    # Strip leading zeros so a value is never read as octal by test(1).
+    _major="$(printf '%s' "$_major" | sed 's/^0*\([0-9]\)/\1/')"
+    _minor="$(printf '%s' "$_minor" | sed 's/^0*\([0-9]\)/\1/')"
+    case "$_major" in '' | *[!0-9]*) return 1 ;; esac
+    case "$_minor" in '') _minor=0 ;; *[!0-9]*) return 1 ;; esac
+    if [ "$_major" -gt 22 ]; then return 0; fi
+    if [ "$_major" -eq 22 ] && [ "$_minor" -ge 12 ]; then return 0; fi
+    return 1
+}
+
+LSP_FLAG=""
+if [ "$NO_LSP" = "1" ]; then
+    LSP_STATUS="skipped (PSL_FRESH_NO_LSP=1)"
+    LSP_FLAG="--no-lsp"
+elif ! command -v node >/dev/null 2>&1; then
+    LSP_STATUS="skipped (node not found on PATH)"
+    LSP_FLAG="--no-lsp"
+elif node_can_run_lsp; then
+    LSP_STATUS="enabled (node $(node --version 2>/dev/null))"
+else
+    LSP_STATUS="skipped (node $(node --version 2>/dev/null) is older than 22.12)"
+    LSP_FLAG="--no-lsp"
+fi
+
 # --- config ----------------------------------------------------------------
 
 mkdir -p "$FRESH_CONFIG_DIR"
+# shellcheck disable=SC2086 # LSP_FLAG is either empty or one literal flag
 python3 "$DEST/scripts/merge-config.py" \
-    "$FRESH_CONFIG_DIR/config.json" "$DEST" \
+    "$FRESH_CONFIG_DIR/config.json" "$DEST" $LSP_FLAG \
     || die "config merge failed; see the message above"
 
 # --- language server -------------------------------------------------------
 
-if [ "$NO_LSP" = "1" ]; then
-    say "lsp:      skipped (PSL_FRESH_NO_LSP=1)"
-elif ! command -v node >/dev/null 2>&1; then
+say "lsp:      $LSP_STATUS"
+
+if [ -n "$LSP_FLAG" ]; then
     say ""
-    say "warning: node was not found on PATH."
-    say "         Syntax highlighting will work; the PSL language server"
-    say "         (diagnostics, hover, completion) will not start."
-    say "         Install Node 22+ and re-run, or add the lsp entry by hand."
-else
-    NODE_VERSION="$(node --version 2>/dev/null || echo unknown)"
-    # The language server is sandboxed via Node's permission model (Node 22+).
-    # Below that it still starts, but with no confinement at all, which is the
-    # opposite of what the installer is supposed to guarantee. Warn loudly
-    # rather than refuse: highlighting is unaffected and a hard failure would
-    # strand users on a working-enough setup.
-    NODE_MAJOR="$(printf '%s' "$NODE_VERSION" | sed -n 's/^v\([0-9][0-9]*\).*/\1/p')"
-    if [ -n "$NODE_MAJOR" ] && [ "$NODE_MAJOR" -lt 22 ]; then
-        say "lsp:      enabled (node $NODE_VERSION)"
-        say ""
-        say "warning: node $NODE_VERSION is older than 22, the version this"
-        say "         project supports. The language server will run WITHOUT"
-        say "         the sandbox that keeps it confined to its own directory."
-        say "         Upgrade to Node 22 or newer to get the sandboxed server."
+    if [ "$NO_LSP" = "1" ]; then
+        say "  PSL_FRESH_NO_LSP=1: no language-server entry was written, and any"
+        say "  entry a previous install added has been removed."
     else
-        say "lsp:      enabled (node $NODE_VERSION)"
+        say "  No language-server entry was written, because the server cannot"
+        say "  start on this Node. Syntax highlighting works; diagnostics, hover"
+        say "  and completion are unavailable."
+        say "  Install Node 22.12 or newer and re-run to enable them."
     fi
 fi
 

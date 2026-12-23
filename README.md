@@ -215,7 +215,7 @@ Environment overrides:
 | `PSL_FRESH_VERSION` | Release to install (default `latest`) |
 | `PSL_FRESH_PREFIX` | Install root (default `~/.local/share/psl-fresh`) |
 | `PSL_FRESH_CONFIG_DIR` | Fresh config directory (default `~/.config/fresh`) |
-| `PSL_FRESH_NO_LSP` | `1` installs grammar only, skips the language server |
+| `PSL_FRESH_NO_LSP` | `1` installs grammar only: writes no language-server entry, and removes one an earlier install added |
 | `PSL_FRESH_FORCE` | `1` reinstalls an already-present version |
 | `PSL_FRESH_BASE_URL` | Alternate download base (mirrors) |
 
@@ -223,11 +223,24 @@ Node is needed only by the language server. If it is missing, the installer
 still installs both grammars and prints a warning — highlighting works, but
 diagnostics, hover and completion do not.
 
-Node **22 or newer** is required to run the language server **sandboxed**. On
-Node 22 the permission model exists as `--experimental-permission`; from Node
+Node **22.12 or newer** is required to run the language server. That is a hard
+floor, not a preference: the server loads `@profile-psl/psl-parser`, which is
+an ES module, through `require()`, and `require(ESM)` is unflagged only from
+22.12 on. On anything older the server exits at startup with
+`SyntaxError: Unexpected token 'export'` (very old Node) or `ERR_REQUIRE_ESM`.
+
+The installer therefore checks the Node it finds **before** it writes the
+config. If that Node cannot start the server, the install still succeeds — the
+grammar and highlighting are pure data and need no Node at all — but **no
+language-server entry is written**, and the installer says which Node it found
+and why. That matters more than it sounds: a stale entry makes Fresh spawn a
+server that dies immediately, on every file open, with only a log line to show
+for it. `PSL_FRESH_NO_LSP=1` asks for the same outcome explicitly, and also
+removes an entry left by an earlier install.
+
+On Node 22 the permission model exists as `--experimental-permission`; from Node
 24 the stable `--permission` spelling is used. The installer detects the flag by
-asking the binary rather than parsing its version, so both work. On older Node
-the server still runs, unconfined, and the installer says so.
+asking the binary rather than parsing its version, so both work.
 
 The sandbox confines **the filesystem and child processes**. It reads only the
 install directory, cannot write outside it, and cannot spawn a process. Network
@@ -567,6 +580,12 @@ removed while the ignore remains.
   tries to bind `<dir>.data.sock`, so `/tmp` fails) and a pty.
 - `fresh help plugin` and other interactive commands fail without a TTY
   (`Failed to open /dev/tty`). Use `--cmd` subcommands.
+- `SyntaxError: Unexpected token 'export'` from `lsp/server.js` at
+  `require("@profile-psl/psl-parser")` means the Node running the server is too
+  old to load an ES module from `require()`; the server needs 22.12+. Older
+  Node 12–20 gives `ERR_REQUIRE_ESM` for the same reason. Check with
+  `node --version`, then re-run the installer on a 22.12+ Node: it rewrites the
+  entry for the Node it finds on `PATH`.
 
 ---
 
