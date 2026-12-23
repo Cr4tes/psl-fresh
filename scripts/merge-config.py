@@ -7,7 +7,11 @@ user's comments, so this strips them only for parsing and writes clean JSON back
 after taking a timestamped backup.
 
 Usage:
-    merge-config.py <config.json> <install-root>
+    merge-config.py <config.json> <install-root> [--no-lsp]
+
+--no-lsp   Leave the language-server entry out, and remove ours if it is
+           already there. The installer passes this when the Node on PATH
+           cannot start the server, so a dead entry is never written.
 
 Exit codes:
     0  merged (or already correct)
@@ -158,11 +162,15 @@ def load_config(path):
 
 
 def main(argv):
-    if len(argv) != 3:
+    flags = [a for a in argv[1:] if a.startswith("--")]
+    positional = [a for a in argv[1:] if not a.startswith("--")]
+    unknown = [f for f in flags if f != "--no-lsp"]
+    if unknown or len(positional) != 2:
         sys.stderr.write(__doc__)
         return 2
 
-    config_path, install_root = argv[1], argv[2]
+    no_lsp = "--no-lsp" in flags
+    config_path, install_root = positional
     server_js = os.path.join(install_root, "lsp", "server.js")
 
     try:
@@ -209,44 +217,64 @@ def main(argv):
     # Fresh stores `lsp.<language>` as an ARRAY of server definitions, so that
     # several servers can serve one language. Never replace the array wholesale:
     # the user may have other servers configured for PSL.
-    lsp = config.setdefault("lsp", {})
-    if not isinstance(lsp, dict):
-        sys.stderr.write(f"error: 'lsp' in {config_path} is not an object.\n")
-        return 3
-    servers = lsp.setdefault(PSL_LANG, [])
-    # The server is confined to reading its own install tree. `node` on PATH may
-    # predate the permission model, so this is detected rather than assumed; an
-    # unsupported node yields no extra flags and an unconfined server.
-    confine = sandbox_args("node", server_js)
-    if not confine:
-        sys.stderr.write(
-            "note: this node has no permission model (Node < 20); the language "
-            "server will run unconfined.\n"
-        )
-    if not isinstance(servers, list):
-        sys.stderr.write(
-            f"warning: lsp[{PSL_LANG!r}] is not a list; leaving it untouched.\n"
-        )
-        servers = None
-    else:
-        wanted = {
-            "command": "node",
-            "args": [*confine, server_js, "--stdio"],
-            "enabled": True,
-            "name": "psl-lsp",
-            "auto_start": True,
-            "root_markers": [],
-        }
-        # Replace only our own entry, matched by name; append if absent.
-        for idx, entry in enumerate(servers):
-            if isinstance(entry, dict) and entry.get("name") == "psl-lsp":
-                if entry != wanted:
-                    servers[idx] = wanted
+    if no_lsp:
+        # The runtime cannot start the server, so our entry must not exist.
+        # Remove only the entry we own; another server for PSL keeps its place.
+        lsp = config.get("lsp")
+        if isinstance(lsp, dict):
+            existing = lsp.get(PSL_LANG)
+            if isinstance(existing, list):
+                kept = [
+                    s
+                    for s in existing
+                    if not (isinstance(s, dict) and s.get("name") == "psl-lsp")
+                ]
+                if len(kept) != len(existing):
+                    if kept:
+                        lsp[PSL_LANG] = kept
+                    else:
+                        del lsp[PSL_LANG]
                     changed = True
-                break
+    else:
+        lsp = config.setdefault("lsp", {})
+        if not isinstance(lsp, dict):
+            sys.stderr.write(f"error: 'lsp' in {config_path} is not an object.\n")
+            return 3
+        servers = lsp.setdefault(PSL_LANG, [])
+        # The server is confined to reading its own install tree. `node` on PATH
+        # may predate the permission model, so this is detected rather than
+        # assumed; an unsupported node yields no extra flags and an unconfined
+        # server.
+        confine = sandbox_args("node", server_js)
+        if not confine:
+            sys.stderr.write(
+                "note: this node has no permission model (Node < 20); the language "
+                "server will run unconfined.\n"
+            )
+        if not isinstance(servers, list):
+            sys.stderr.write(
+                f"warning: lsp[{PSL_LANG!r}] is not a list; leaving it untouched.\n"
+            )
+            servers = None
         else:
-            servers.append(wanted)
-            changed = True
+            wanted = {
+                "command": "node",
+                "args": [*confine, server_js, "--stdio"],
+                "enabled": True,
+                "name": "psl-lsp",
+                "auto_start": True,
+                "root_markers": [],
+            }
+            # Replace only our own entry, matched by name; append if absent.
+            for idx, entry in enumerate(servers):
+                if isinstance(entry, dict) and entry.get("name") == "psl-lsp":
+                    if entry != wanted:
+                        servers[idx] = wanted
+                        changed = True
+                    break
+            else:
+                servers.append(wanted)
+                changed = True
 
     if not changed:
         print("config already correct; nothing to merge")
