@@ -150,11 +150,14 @@ class RepoHygieneTest(unittest.TestCase):
                 f"files block is {published}",
             )
 
-        # A curl|sh installer is useless if the release page has no body and no
+        # A curl|sh installer is useless if the release page has no notes and no
         # install.sh asset, so both must be real fields rather than swallowed
         # into the files block.
-        body = indented_block(workflow, "body")
-        self.assertTrue(body, "release body is empty or swallowed into another key")
+        self.assertIn(
+            "body_path:",
+            workflow,
+            "release notes are hardcoded prose; they must be composed from the version",
+        )
         self.assertFalse(
             any("body:" in f or "tag_name:" in f or "prerelease:" in f for f in published),
             f"YAML keys leaked into the files block: {published}",
@@ -198,6 +201,25 @@ class RepoHygieneTest(unittest.TestCase):
         installer = read("install.sh")
         self.assertIn('VERSION="${PSL_FRESH_VERSION:-latest}"', installer,
                       "the repo copy should still default to latest")
+
+    def test_release_marks_prereleases_by_version_suffix(self):
+        """A stable tag must publish as a stable release.
+
+        `prerelease: true` was hardcoded, so a tag without a suffix would still
+        have been hidden from /releases/latest/, and the `(alpha)` name and body
+        would have misdescribed it. The rule is: a '-' suffix means pre-release.
+        """
+        workflow = read(".github/workflows/release.yml")
+        self.assertIn(
+            "prerelease: ${{ contains(steps.ver.outputs.version, '-') }}",
+            workflow,
+            "prerelease flag is not derived from the version suffix",
+        )
+        self.assertNotIn("prerelease: true", workflow, "prerelease is hardcoded")
+        self.assertNotIn("(alpha)", workflow, "release name hardcodes alpha")
+        # The composed notes must still carry the headline install command, or
+        # the release page becomes a dead end.
+        self.assertIn("releases/download", workflow, "release notes drop the install command")
 
     def test_release_checks_out_the_tag_not_the_branch(self):
         """A dispatched release must build the tagged commit, not branch HEAD.

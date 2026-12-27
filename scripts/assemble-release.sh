@@ -36,6 +36,30 @@ cp "$ROOT/install.sh" "$STAGE/install.sh"
 cp "$ROOT/README.md" "$ROOT/LICENSE" "$STAGE/"
 printf '%s\n' "$VERSION" > "$STAGE/VERSION"
 
+# Stamp the release version into every manifest that ships. VERSION is the
+# authoritative version — it comes from the tag — but Fresh displays each pack's
+# package.json version and npm reports lsp/package.json, so the release would
+# carry three copies of one fact and drift the moment a tag is cut without
+# editing all of them. Writing all three from the single tag-derived input means
+# drift cannot happen. Only the artifact is stamped: the source tree keeps its
+# own development version.
+for manifest in "$STAGE/packages/psl/package.json" \
+                "$STAGE/packages/mumps/package.json" \
+                "$STAGE/lsp/package.json"; do
+    [ -f "$manifest" ] || continue
+    python3 - "$manifest" "$VERSION" <<'PY'
+import json, sys
+path, version = sys.argv[1], sys.argv[2]
+with open(path, encoding="utf-8") as fh:
+    data = json.load(fh)
+data["version"] = version
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(data, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+PY
+    grep -q "\"version\": \"$VERSION\"" "$manifest" || die "version stamp failed for $manifest"
+done
+
 # Test-only and maintenance-only files must not ship: lsp/test needs the
 # runner, lsp/scripts exists to repair an install, and the packages/ tree
 # carries its own test file next to the manifests.

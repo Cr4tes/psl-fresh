@@ -10,6 +10,7 @@ Run:  python3 scripts/test_assemble_release.py
 """
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -177,6 +178,34 @@ class AssembleReleaseTest(unittest.TestCase):
             fh = tf.extractfile("psl-fresh/VERSION")
             self.assertIsNotNone(fh)
             self.assertEqual(fh.read().decode().strip(), VERSION)
+
+    def test_manifests_carry_the_release_version(self):
+        """Three manifests ship one fact, and the build must write all three.
+
+        VERSION comes from the tag. Fresh displays each pack's package.json
+        version and npm reports lsp/package.json, so a release cut without
+        editing every manifest ships a version nobody chose. Stamped from the
+        tag at assembly time, the copies cannot disagree.
+        """
+        for rel in (
+            "packages/psl/package.json",
+            "packages/mumps/package.json",
+            "lsp/package.json",
+        ):
+            path = os.path.join(self.out, "psl-fresh", rel)
+            with open(path, encoding="utf-8") as fh:
+                manifest = json.load(fh)
+            self.assertEqual(manifest["version"], VERSION, "%s was not stamped" % rel)
+            self.assertTrue(manifest.get("name"), "%s lost its name" % rel)
+
+    def test_source_manifests_keep_their_development_version(self):
+        """The stamp belongs to the artifact; assembly must not edit the tree."""
+        with open(os.path.join(self.root, "packages/psl/package.json"), encoding="utf-8") as fh:
+            self.assertNotEqual(
+                json.load(fh)["version"],
+                VERSION,
+                "assembly rewrote the source manifest instead of the staged copy",
+            )
 
     def test_installer_in_the_tarball_is_executable_sh(self):
         with tarfile.open(self.tarball) as tf:

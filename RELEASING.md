@@ -10,8 +10,8 @@ a pre-release on GitHub.
 
 Alpha is accurate, not modest: the language server is verified over a raw LSP
 pipe but several features have never been exercised through the editor UI, and
-diagnostics do not refresh while editing. See the README's **Status** section
-for the per-item breakdown.
+diagnostics refresh only on save. See the README's **Status** section for the
+per-item breakdown.
 
 Because alpha releases are pre-releases, and GitHub's `/releases/latest/`
 shortcut skips pre-releases, the install URL must pin the version:
@@ -53,16 +53,28 @@ rest is mechanics.
    If upstream fixes their ESM specifiers, the script must stop being
    load-bearing.
 
-## Cutting an alpha release
+## Cutting a release
 
 The release is built by CI, not by hand:
 
-1. Bump `version` in `packages/psl/package.json`, `packages/mumps/package.json`
-   and `VERSION`.
-2. Tag and push: `git tag v0.1.0-alpha && git push origin v0.1.0-alpha`.
-3. The `release` workflow runs `npm ci`, repairs the ESM specifiers, runs the
-   smoke test, and assembles `psl-fresh.tar.gz` + `.sha256` + `install.sh` as
-   release assets, marked `prerelease: true`.
+1. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+2. The `release` workflow runs `npm ci`, repairs the ESM specifiers, runs the
+   smoke test, assembles `psl-fresh.tar.gz` + `.sha256` + `install.sh`, and
+   publishes them.
+
+**The version suffix decides whether the release is a pre-release.** A tag
+containing a `-` (`v0.2.0-alpha`, `v0.2.0-rc.1`) publishes as a GitHub
+pre-release, is hidden from `/releases/latest/`, and says so in its notes. A tag
+without one (`v0.2.0`) publishes as a stable release and becomes what
+`/releases/latest/` points at. Nothing else needs editing to change the kind —
+and nothing can accidentally publish a stable tag as an alpha.
+
+**No manifest versions need bumping by hand.** The assembler writes the tag
+derived version into `packages/psl/package.json`, `packages/mumps/package.json`
+and `lsp/package.json` in the staged tree, so the three copies cannot disagree
+with the tag or with `VERSION`. The source tree keeps its own development
+version; only the artifact is stamped. (Before this, a release cut without
+editing all three published a version nobody chose.)
 
 Never upload assets by hand; a hand-built tarball would not be the one the
 smoke test validated.
