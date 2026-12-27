@@ -14,6 +14,8 @@
 "use strict";
 
 const { spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const assert = require("assert");
 
@@ -31,13 +33,16 @@ function check(name, fn) {
 
 /** A minimal LSP client over a child process, usable once per test group. */
 class Client {
-  constructor() {
+  constructor(options = {}) {
     this.buffer = Buffer.alloc(0);
     this.responses = new Map();
     this.notifications = [];
     this.nextId = 1;
     this.waiters = [];
-    this.child = spawn(process.execPath, [SERVER], { stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn(process.execPath, [SERVER], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, ...(options.env || {}) },
+    });
     this.stderr = "";
     this.child.stderr.on("data", (d) => (this.stderr += d.toString()));
     this.child.stdout.on("data", (chunk) => this._onData(chunk));
@@ -378,6 +383,176 @@ public void runASampleJob(String input)
     });
 
     await c.stop();
+  }
+
+  // ---- label references ------------------------------------------------
+  // Legacy MUMPS-style labels parse as methods (memberClass 1), so the only
+  // thing standing between a user and F12 on `$$NEXT^PSLSEQ` is that the token
+  // under the cursor contains a caret and a routine name.
+  {
+    const c = new Client();
+    await c.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+    c.notify("initialized", {});
+
+    const LEGACY = [
+      "#PACKAGE Test.Pkg",
+      "public void Main()",
+      '    set r = $$NEXT^PSLSEQ("ENROLL")',
+      '    do STORE(1,r,"x")',
+      "    quit",
+      "",
+      "NEXT",
+      "    set x = 1",
+      "    quit",
+      "",
+      "STORE(id,rctn,rname)",
+      "    quit",
+      "",
+    ].join("\n");
+
+    const uri = "file:///tmp/psl-proto/Legacy.PROC";
+    await c.open(uri, LEGACY);
+
+    const onLabel = await c.request("textDocument/definition", {
+      textDocument: { uri },
+      position: { line: 2, character: 16 }, // inside NEXT of $$NEXT^PSLSEQ
+    });
+    check("definition on $$LABEL^ROUTINE resolves the local label", () => {
+      assert.ok(onLabel.result, "expected a location");
+      assert.strictEqual(onLabel.result.range.start.line, 6, "should point at the NEXT declaration");
+    });
+
+    const onRoutine = await c.request("textDocument/definition", {
+      textDocument: { uri },
+      position: { line: 2, character: 20 }, // inside PSLSEQ
+    });
+    check("definition on the routine half resolves to nothing", () => {
+      assert.strictEqual(onRoutine.result, null, "a routine is not a member of this file");
+    });
+
+    const hoverRef = await c.request("textDocument/hover", {
+      textDocument: { uri },
+      position: { line: 2, character: 16 },
+    });
+    check("hover on a label reference shows the label's signature", () => {
+      assert.ok(hoverRef.result, "expected hover content");
+      assert.ok(/NEXT/.test(hoverRef.result.contents.value), hoverRef.result.contents.value);
+      assert.strictEqual(hoverRef.result.range.start.character, 12, "range should cover the token");
+    });
+
+    const bare = await c.request("textDocument/definition", {
+      textDocument: { uri },
+      position: { line: 3, character: 8 }, // inside STORE(...)
+    });
+    check("definition on a plain label call resolves", () => {
+      assert.ok(bare.result, "expected a location");
+      assert.strictEqual(bare.result.range.start.line, 10);
+    });
+
+    const routineOnly = await c.request("textDocument/definition", {
+      textDocument: { uri },
+      position: { line: 2, character: 19 }, // just after the caret, on P
+    });
+    check("a bare routine name is not mistaken for a label", () => {
+      assert.strictEqual(routineOnly.result, null);
+    });
+
+    await c.stop();
+  }
+
+  // ---- debounce --------------------------------------------------------
+  {
+    const c = new Client({ env: { PSL_FRESH_DIAGNOSTICS_DELAY: "120" } });
+    await c.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+    c.notify("initialized", {});
+
+    const uri = "file:///tmp/psl-proto/Burst.PROC";
+    await c.open(uri, SAMPLE);
+    const before = c.notifications.filter((n) => n.params.uri === uri).length;
+
+    const wait = c.nextDiagnostics(4000);
+    for (let v = 2; v <= 6; v++) {
+      c.notify("textDocument/didChange", {
+        textDocument: { uri, version: v },
+        contentChanges: [{ text: SAMPLE.replace("runASampleJob", `job${v}`) }],
+      });
+    }
+    const first = await wait;
+    check("a burst of edits publishes diagnostics", () => {
+      assert.ok(first, "no diagnostics after six rapid changes");
+    });
+
+    const extra = await c.nextDiagnostics(500);
+    const after = c.notifications.filter((n) => n.params.uri === uri).length;
+    check("a burst of edits is coalesced into one publish", () => {
+      assert.strictEqual(extra, null, "a second publish slipped through the debounce");
+      assert.strictEqual(after - before, 1, `expected 1 publish, saw ${after - before}`);
+    });
+
+    await c.stop();
+  }
+
+  // ---- refresh from disk -----------------------------------------------
+  // Fresh sends didOpen and no didChange (README, "Verified absent"), so the
+  // only signal that the text changed is the file on disk. These tests are the
+  // executable version of that claim.
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "psl-watch-"));
+    const file = path.join(dir, "Live.PROC");
+    fs.writeFileSync(file, SAMPLE, "utf8");
+    const uri = `file://${file}`;
+
+    const c = new Client({
+      env: { PSL_FRESH_WATCH_INTERVAL: "50", PSL_FRESH_DISK_DELAY: "20" },
+    });
+    await c.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+    c.notify("initialized", {});
+    await c.open(uri, SAMPLE);
+
+    const opened = await c.request("$/pslFresh/status", {});
+    check("opening a file starts watching it on disk", () => {
+      assert.ok(opened.result, "no status result");
+      assert.deepStrictEqual(opened.result.watched, [file]);
+      assert.deepStrictEqual(opened.result.documents, [uri]);
+    });
+
+    const wait = c.nextDiagnostics(5000);
+    fs.writeFileSync(file, SAMPLE.replace("runASampleJob", "renamedJob"), "utf8");
+    const republished = await wait;
+    check("a save on disk republishes diagnostics", () => {
+      assert.ok(republished, "nothing was republished after the file changed on disk");
+      assert.strictEqual(republished.params.uri, uri);
+    });
+
+    const symbols = await c.request("textDocument/documentSymbol", { textDocument: { uri } });
+    check("the saved text replaces the stale in-memory text", () => {
+      const names = (symbols.result || []).map((s) => s.name);
+      assert.ok(names.includes("renamedJob"), `symbols: ${names.join(",")}`);
+    });
+
+    const quiet = c.nextDiagnostics(700);
+    fs.writeFileSync(file, SAMPLE.replace("runASampleJob", "renamedJob"), "utf8");
+    const echo = await quiet;
+    check("rewriting identical bytes publishes nothing", () => {
+      assert.strictEqual(echo, null, "a no-op touch caused a republish");
+    });
+
+    c.notify("textDocument/didClose", { textDocument: { uri } });
+    const closed = await c.request("$/pslFresh/status", {});
+    check("closing a document releases the file watch", () => {
+      assert.deepStrictEqual(closed.result.watched, [], "the poller was left running");
+      assert.deepStrictEqual(closed.result.documents, []);
+    });
+
+    const afterClose = c.nextDiagnostics(700);
+    fs.writeFileSync(file, SAMPLE.replace("runASampleJob", "thirdJob"), "utf8");
+    const ghost = await afterClose;
+    check("a closed document ignores file changes", () => {
+      assert.strictEqual(ghost, null, "a closed document still published");
+    });
+
+    await c.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 
   report();
