@@ -97,12 +97,13 @@ Leaving alpha is a decision, not a drift. It should happen when at least one of
 these is true:
 
 - Saving refreshes diagnostics, so the pack is usable for typed-then-check work
-  rather than open-then-restart. **This can no longer be blocked.** Fresh sends
-  no `didChange` (README, "Diagnostics refresh on save, not while typing"), so
-  the server watches the file and republishes when it is saved; what remains
-  is the unsaved buffer, which no server-side change can reach. Do not hold the
-  release waiting for live-buffer diagnostics — that needs a host fix, not a
-  release.
+  rather than open-then-restart. **Met, and it cannot regress.** The server
+  watches the file it was handed and republishes when it is saved, which covers
+  every Fresh version. Live-buffer diagnostics are not in our hands: they need
+  the client to send `didChange`, which it did not for full-sync servers until
+  **v0.5.13** (#3970). Name that version in the release notes rather than
+  holding the release for it — the README's "Diagnostics refresh" section has
+  the split, and `scripts/capture-lsp.sh` is how anyone re-checks it.
 - The grammar is good enough that someone other than the author would
   realistically daily-drive it.
 - The testing colleagues report it is stable enough to trust.

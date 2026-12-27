@@ -368,6 +368,22 @@ class RepoHygieneTest(unittest.TestCase):
         for var in sorted(declared):
             self.assertIn(var, readme, f"{var} is supported but undocumented in README")
 
+    def test_capture_script_is_posix_sh(self):
+        """The capture tool is run as `sh scripts/capture-lsp.sh`, not bash.
+
+        It sits between an editor and a language server on someone else's
+        machine, so a bashism here fails at the least useful moment — mid
+        capture — and silently produces an empty log.
+        """
+        path = os.path.join(ROOT, "scripts", "capture-lsp.sh")
+        self.assertTrue(os.path.isfile(path), "scripts/capture-lsp.sh is missing")
+        self.assertTrue(os.access(path, os.X_OK), "scripts/capture-lsp.sh is not executable")
+        text = read("scripts/capture-lsp.sh")
+        self.assertTrue(text.startswith("#!/bin/sh\n"), "capture-lsp.sh must be a sh script")
+        for bad in ("[[", "function ", "pipefail"):
+            self.assertNotIn(bad, text, "bashism in capture-lsp.sh: %r" % bad)
+        self.assertIn("PSL_LSP_LOG", read("README.md"), "README does not document PSL_LSP_LOG")
+
     def test_ci_workflow_exists_and_runs_the_shared_suite(self):
         """CI must call the same runner a human does, not a parallel copy."""
         ci = read(".github/workflows/ci.yml")
