@@ -369,23 +369,34 @@ or over a real LSP pipe on this machine.
 | **MUMPS grammar detects and highlights `.m`** | with the config override, the test file opens as `MUMPS`; `SET`/`WRITE`/`DO`/`QUIT`/`NEW`/`FOR`/`KILL` scoped as commands, `^TMP`/`^STRUTIL` as globals, `$HOROLOG` as intrinsic, strings and `!` format controls correct, `;` comments correct |
 | **MUMPS highlights `.mac` / `.int` without any override** | a `.mac` file opened as `MUMPS` from the pack alone — only `.m` needs the pin |
 
-### Verified absent — diagnostics do not refresh while editing
+### Diagnostics refresh on save, not while typing
 
-This is the one behaviour that does **not** work. Fresh sends
-`textDocument/didOpen` and then nothing, so the server's diagnostics stay
-frozen on the text the file had when it was opened. Renaming `Main` → `main`
-in the buffer leaves the old error showing until the LSP server restarts.
-
-Proved by capturing the server's actual stdin during a live interactive edit:
+Fresh 0.5.11 sends `textDocument/didOpen` and then **no `didChange` at all**, so
+the server is never told that the buffer changed. Captured from the server's
+actual stdin during a live interactive edit:
 
 ```
 textDocument/didOpen      1
 textDocument/didChange    0
 ```
 
-The server itself is correct — driven over a raw pipe it republishes on
-`didChange` (2 diagnostics → 1 after renaming the label). The gap is entirely
-on the host side. **Restart the language server to refresh diagnostics.**
+The server therefore watches the file it was handed. When the bytes on disk
+change, it adopts them and republishes diagnostics — so **saving the file**
+refreshes them, with no server restart. What still does not refresh is the
+unsaved buffer: until Fresh sends `didChange`, half-typed code keeps showing the
+last saved state's problems.
+
+Two bounds on that: a `stat` poll per open document (400 ms by default, not an
+inotify watch, because editors save by rename-and-replace), and one extra parse
+per save. Both are tunable, and `didChange` is still handled correctly for any
+client that sends it — debounced, so a burst of keystrokes costs one parse
+rather than one per character.
+
+| Variable (server process) | Default | Effect |
+|---|---|---|
+| `PSL_FRESH_DIAGNOSTICS_DELAY` | `200` | Debounce after `didChange`, ms |
+| `PSL_FRESH_WATCH_INTERVAL` | `400` | How often an open file's mtime is polled, ms |
+| `PSL_FRESH_DISK_DELAY` | `150` | Settle time between noticing a change and reading it, ms |
 
 ### Verified over a raw LSP pipe
 
@@ -394,7 +405,9 @@ on the host side. **Restart the language server to refresh diagnostics.**
 | `textDocument/hover` on a declared member | returns ` ```psl\npublic void Main()\n``` ` with correct range |
 | `textDocument/documentSymbol` | `[{name:"Main", kind:6, detail:"void", ...}]` |
 | `textDocument/completion` | keyword list (`if`, `else`, `for`, `set`, `quit`, …) |
-| `textDocument/definition` | resolves `Main` to its declaration range |
+| `textDocument/definition` | resolves `Main` to its declaration range, and `$$NEXT^PSLSEQ` to the local `NEXT` label |
+| `publishDiagnostics` on disk change | a save republishes; identical bytes and closed documents publish nothing |
+| `$/pslFresh/status` | reports open documents and watched files, so the watcher's lifetime is observable |
 | `textDocument/signatureHelp` | advertised, `(` trigger char |
 | Grammar structure — 34 contexts, 67 `include`s resolve | `validate_grammar.py` → `OK` |
 | Manifest matches Fresh's published schema | `ajv` → `VALID` |
@@ -416,14 +429,16 @@ node test/smoke.js     # 12/12 checks passed
   the docs still mark unfinished. Not implemented here.
 - **Cross-file features.** No workspace references, workspace symbols, or
   semantic rename. The parser builds no reference graph.
-- **Label-level navigation.** `definition()` and `hover()` match the token under
-  the cursor against members of the parser's `#PACKAGE` / `#CLASSDEF` model.
-  A legacy MUMPS-style label or reference (`STORE(ID,RCTN,RNAME)`,
-  `$$NEXT^PSLSEQ("ENROLL")`) is not a member, so `F12` on a *reference* reports
-  *No definition found* and hover reports *No hover information available*,
-  while both work on the declaration itself. Same-file, member-based resolution
-  only — not a transport fault. No test currently pins this behaviour in either
-  direction.
+- **Label-level navigation across files.** `definition()` and `hover()` match
+  the token under the cursor against members of the parser's `#PACKAGE` /
+  `#CLASSDEF` model, which includes legacy MUMPS-style labels — the parser
+  returns them as methods. So `F12` on the label in `$$NEXT^PSLSEQ("ENROLL")` or
+  `NEXT^PSLSEQ` finds the `NEXT` declaration in the same file, and hover on it
+  shows that declaration's signature. What still does not resolve is the
+  **routine** half (`PSLSEQ`): it is a different program, and the parser builds
+  no cross-file index. Cursor on the routine name therefore reports *No
+  definition found* rather than jumping to an unrelated local label of the same
+  spelling — pinned by `test/protocol.js`.
 - **Formatting / range formatting.** No PSL formatter exists in the reference
   implementation, so there was nothing to derive one from.
 - **Lint config file support.** The server always runs the linter's default

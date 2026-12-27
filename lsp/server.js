@@ -6,10 +6,14 @@
  * everything the two MIT packages from ing-bank can support without a live
  * Profile host:
  *
- *   textDocument/publishDiagnostics   real (psl-linter)
+ *   textDocument/publishDiagnostics   real (psl-linter); debounced on
+ *                                     didChange, and re-read from disk on
+ *                                     save because Fresh sends no didChange
  *   textDocument/documentSymbol       real (psl-parser AST)
- *   textDocument/hover                real, within the current file
- *   textDocument/definition           real, within the current file
+ *   textDocument/hover                real, within the current file, and also
+ *                                     on legacy label references
+ *   textDocument/definition           real, within the current file, and also
+ *                                     on legacy label references
  *   textDocument/completion           real, syntactic (keywords, types,
  *                                     $functions, members of the file)
  *   textDocument/signatureHelp        real, for methods in the current file
@@ -24,6 +28,8 @@
  * the VSCode extension, which computes language features differently.
  */
 "use strict";
+
+const fs = require("fs");
 
 const { parseText } = require("@profile-psl/psl-parser");
 const { getDiagnostics } = require("@profile-psl/psl-linter/activate.js");
@@ -171,6 +177,137 @@ function docState(uri) {
   return { ...doc, parsed };
 }
 
+// ── change handling ─────────────────────────────────────────────────────────
+
+/*
+ * There are two kinds of "the document changed", and we can only rely on one.
+ *
+ * 1. textDocument/didChange — correct per the protocol. The debounce below
+ *    stops a fast typist from running the full parse plus every lint rule on
+ *    each keystroke; on a large file that is the difference between snappy and
+ *    sluggish.
+ *
+ * 2. The file on disk. Fresh 0.5.11 sends didOpen and then no didChange at all
+ *    (see README, "Verified absent"), so relying on (1) alone leaves
+ *    diagnostics frozen on the text the file had when it was opened. That is
+ *    the stale-error symptom users report as "I have to restart psl-lsp".
+ *    Watching the file we were handed closes that gap on save, without
+ *    depending on host behaviour we cannot control.
+ */
+
+function envMs(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+const DIAGNOSTICS_DELAY_MS = envMs("PSL_FRESH_DIAGNOSTICS_DELAY", 200);
+const WATCH_INTERVAL_MS = envMs("PSL_FRESH_WATCH_INTERVAL", 400);
+const DISK_READ_DELAY_MS = envMs("PSL_FRESH_DISK_DELAY", 150);
+
+const diagTimers = new Map(); // uri -> pending publish
+const diskTimers = new Map(); // uri -> pending read from disk
+const watched = new Map(); // uri -> path being polled
+
+function fsPathOf(uri) {
+  if (typeof uri !== "string" || !uri.startsWith("file://")) return null;
+  try {
+    return decodeURIComponent(uri.slice(7));
+  } catch {
+    return uri.slice(7);
+  }
+}
+
+function cancelPublish(uri) {
+  const t = diagTimers.get(uri);
+  if (t) {
+    clearTimeout(t);
+    diagTimers.delete(uri);
+  }
+  const d = diskTimers.get(uri);
+  if (d) {
+    clearTimeout(d);
+    diskTimers.delete(uri);
+  }
+}
+
+function schedulePublish(uri) {
+  const pending = diagTimers.get(uri);
+  if (pending) clearTimeout(pending);
+  if (DIAGNOSTICS_DELAY_MS === 0) {
+    diagTimers.delete(uri);
+    publishDiagnostics(uri);
+    return;
+  }
+  diagTimers.set(
+    uri,
+    setTimeout(() => {
+      diagTimers.delete(uri);
+      publishDiagnostics(uri);
+    }, DIAGNOSTICS_DELAY_MS)
+  );
+}
+
+function startWatch(uri) {
+  const fsPath = fsPathOf(uri);
+  if (!fsPath || watched.has(uri)) return;
+  try {
+    // Polling stat rather than fs.watch: editors save by rename-and-replace,
+    // which silently kills an inode watch, and watchFile also tolerates a file
+    // that does not exist yet (the protocol tests open exactly that case).
+    fs.watchFile(fsPath, { interval: WATCH_INTERVAL_MS }, () => scheduleDiskRead(uri));
+    watched.set(uri, fsPath);
+  } catch {
+    // Watching is an extra; failing to watch must not take the server down.
+  }
+}
+
+function stopWatch(uri) {
+  const fsPath = watched.get(uri);
+  if (!fsPath) return;
+  fs.unwatchFile(fsPath);
+  watched.delete(uri);
+}
+
+function scheduleDiskRead(uri) {
+  const pending = diskTimers.get(uri);
+  if (pending) clearTimeout(pending);
+  diskTimers.set(
+    uri,
+    setTimeout(() => {
+      diskTimers.delete(uri);
+      readFromDisk(uri);
+    }, DISK_READ_DELAY_MS)
+  );
+}
+
+function readFromDisk(uri) {
+  const doc = documents.get(uri);
+  const fsPath = watched.get(uri);
+  if (!doc || !fsPath) return;
+  let text;
+  try {
+    text = fs.readFileSync(fsPath, "utf8");
+  } catch {
+    return; // deleted, or a read that lost the race with the writer
+  }
+  // Identical bytes mean our own echo — a touch with unchanged content must
+  // not spend a parse.
+  if (text === doc.text) return;
+  documents.set(uri, { text, version: (doc.version || 0) + 1 });
+  schedulePublish(uri);
+}
+
+function stopAllTimers() {
+  for (const t of diagTimers.values()) clearTimeout(t);
+  for (const t of diskTimers.values()) clearTimeout(t);
+  diagTimers.clear();
+  diskTimers.clear();
+  for (const p of watched.values()) fs.unwatchFile(p);
+  watched.clear();
+}
+
 /** Every named member declared in the file, regardless of memberClass. */
 function fileMembers(parsed) {
   if (!parsed) return [];
@@ -239,52 +376,88 @@ function hover(uri, pos) {
   const st = docState(uri);
   if (!st || !st.parsed) return null;
   for (const entry of fileMembers(st.parsed)) {
-    const m = entry.member;
-    if (!containsPosition(tokenRange(m.id), pos)) continue;
-
-    const mods = (m.modifiers || []).map((t) => t.value).join(" ");
-    const type = (m.types || []).map((t) => t.value).join(" ");
-    let sig = [mods, type, m.id.value].filter(Boolean).join(" ");
-    if (entry.kind === "Method") {
-      const params = (m.parameters || []).map((p) => {
-        const flags = [p.req ? "req" : null, p.ret ? "ret" : null, p.literal ? "literal" : null]
-          .filter(Boolean)
-          .join(" ");
-        const ptype = (p.types || []).map((t) => t.value).join(" ");
-        return [flags, ptype, p.id ? p.id.value : ""].filter(Boolean).join(" ");
-      });
-      sig += `(${params.join(", ")})`;
-    }
-    const body = ["```psl", sig, "```"];
-    if (m.documentation) body.push("", m.documentation.trim());
-    return { contents: { kind: "markdown", value: body.join("\n") }, range: tokenRange(m.id) };
+    if (containsPosition(tokenRange(entry.member.id), pos)) return memberMarkdown(entry, tokenRange(entry.member.id));
+  }
+  // The cursor can also sit on a *reference*. Answer with the declaration's
+  // signature, but keep the highlighted range on the token actually hovered.
+  const info = wordInfoAt(st.text, pos);
+  for (const name of labelTargets(info)) {
+    const hit = fileMembers(st.parsed).find((e) => e.member.id.value === name);
+    if (hit) return memberMarkdown(hit, info.range);
   }
   return null;
+}
+
+function memberMarkdown(entry, range) {
+  const m = entry.member;
+  const mods = (m.modifiers || []).map((t) => t.value).join(" ");
+  const type = (m.types || []).map((t) => t.value).join(" ");
+  let sig = [mods, type, m.id.value].filter(Boolean).join(" ");
+  if (entry.kind === "Method") {
+    const params = (m.parameters || []).map((p) => {
+      const flags = [p.req ? "req" : null, p.ret ? "ret" : null, p.literal ? "literal" : null]
+        .filter(Boolean)
+        .join(" ");
+      const ptype = (p.types || []).map((t) => t.value).join(" ");
+      return [flags, ptype, p.id ? p.id.value : ""].filter(Boolean).join(" ");
+    });
+    sig += `(${params.join(", ")})`;
+  }
+  const body = ["```psl", sig, "```"];
+  if (m.documentation) body.push("", m.documentation.trim());
+  return { contents: { kind: "markdown", value: body.join("\n") }, range };
 }
 
 function definition(uri, pos) {
   const st = docState(uri);
   if (!st || !st.parsed) return null;
   // Same-file resolution only: the token under the cursor, matched against
-  // members declared in this file.
-  const word = wordAt(st.text, pos);
-  if (!word) return null;
-  const hits = [];
-  for (const entry of fileMembers(st.parsed)) {
-    if (entry.member.id.value === word) hits.push(tokenRange(entry.member.id));
+  // members declared in this file — including legacy labels, which the parser
+  // returns as methods of memberClass 1.
+  const info = wordInfoAt(st.text, pos);
+  for (const name of labelTargets(info)) {
+    const hit = fileMembers(st.parsed).find((e) => e.member.id.value === name);
+    if (hit) return { uri, range: tokenRange(hit.member.id) };
   }
-  return hits.length ? { uri, range: hits[0] } : null;
+  return null;
 }
 
-function wordAt(text, pos) {
+/*
+ * A PSL reference can be a plain member (`STORE(...)`), a label call with the
+ * enclosing routine appended (`NEXT^PSLSEQ`), or a function call
+ * (`$$NEXT^PSLSEQ`). Only the label — the part before `^` — can name something
+ * in this file: the routine after it is a different program and the parser
+ * builds no cross-file index. So a caret positioning the cursor anywhere from
+ * the routine name onward resolves to nothing, rather than silently jumping to
+ * an unrelated local label of the same spelling.
+ */
+function labelTargets(info) {
+  if (!info) return [];
+  const { word, offsetInWord } = info;
+  const caret = word.indexOf("^");
+  if (caret >= 0 && offsetInWord > caret) return [];
+  const out = [word];
+  if (caret > 0) {
+    const label = word.slice(0, caret).replace(/^\$+/, "");
+    if (label && label !== word) out.push(label);
+  }
+  return out;
+}
+
+function wordInfoAt(text, pos) {
   const off = offsetAt(text, pos);
   let a = off;
   let b = off;
   const isWord = (c) => c && /[%^.$A-Za-z0-9_]/.test(c);
   while (a > 0 && isWord(text[a - 1])) a--;
   while (b < text.length && isWord(text[b])) b++;
-  const w = text.slice(a, b);
-  return w || null;
+  const word = text.slice(a, b);
+  if (!word) return null;
+  return {
+    word,
+    offsetInWord: off - a,
+    range: { start: positionAt(text, a), end: positionAt(text, b) },
+  };
 }
 
 function completion(uri) {
@@ -395,16 +568,22 @@ function handle(msg) {
       return;
 
     case "shutdown":
+      stopAllTimers();
       respond(id, null);
       return;
 
     case "exit":
+      stopAllTimers();
       process.exit(0);
       return;
 
     case "textDocument/didOpen": {
       const { uri, text, version } = params.textDocument;
       documents.set(uri, { text, version });
+      startWatch(uri);
+      // Opening a file should show its problems immediately, not after a
+      // debounce: there is nothing to coalesce yet.
+      cancelPublish(uri);
       publishDiagnostics(uri);
       return;
     }
@@ -415,14 +594,18 @@ function handle(msg) {
       const changes = params.contentChanges || [];
       if (changes.length) {
         documents.set(uri, { text: changes[changes.length - 1].text, version });
-        publishDiagnostics(uri);
+        schedulePublish(uri);
       }
       return;
     }
 
-    case "textDocument/didClose":
-      documents.delete(params.textDocument.uri);
+    case "textDocument/didClose": {
+      const uri = params.textDocument.uri;
+      documents.delete(uri);
+      cancelPublish(uri);
+      stopWatch(uri);
       return;
+    }
 
     case "textDocument/documentSymbol":
       if (isRequest) respond(id, documentSymbol(params.textDocument.uri));
@@ -443,6 +626,19 @@ function handle(msg) {
     case "textDocument/signatureHelp":
       if (isRequest) respond(id, signatureHelp(params.textDocument.uri, params.position));
       return;
+
+    // Support and test hook, not a language feature: it makes resource
+    // lifetime observable (which files are being polled, what is queued)
+    // instead of something a test has to assume. The client already sent us
+    // every path it returns.
+    case "$/pslFresh/status": {
+      respond(id, {
+        documents: [...documents.keys()],
+        watched: [...watched.values()],
+        pendingPublishes: diagTimers.size,
+      });
+      return;
+    }
 
     default:
       // Unknown request -> MethodNotFound; unknown notification -> ignore.
