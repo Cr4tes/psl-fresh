@@ -99,24 +99,41 @@ jobs:
             || { echo "version stamp failed"; exit 1; }
           echo "stamped version: $(grep '^VERSION=' build/install.sh)"
 
+      # The release page must not describe a stable tag as an alpha, nor hide a
+      # pre-release from /releases/latest/. Both follow from one rule, applied
+      # here instead of in prose: a version with a '-' suffix is a pre-release.
+      - name: Compose release notes
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [ "${VERSION#*-}" != "$VERSION" ]; then
+            KIND="pre-release"
+          else
+            KIND="stable release"
+          fi
+          {
+            echo "This is a $KIND, published from tag \`v$VERSION\`."
+            echo
+            echo "Install:"
+            echo '```sh'
+            echo "curl -fsSL https://github.com/${{ github.repository }}/releases/download/v$VERSION/install.sh | sh"
+            echo '```'
+            if [ "$KIND" = "pre-release" ]; then
+              echo
+              echo "Marked a GitHub pre-release, so \`/releases/latest/\` will not point at it."
+              echo "Use the versioned URL above."
+            fi
+          } > build/release-notes.md
+          cat build/release-notes.md
+
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: v${{ steps.ver.outputs.version }} (alpha)
-          prerelease: true
+          name: v${{ steps.ver.outputs.version }}
+          prerelease: ${{ contains(steps.ver.outputs.version, '-') }}
           files: |
             build/psl-fresh.tar.gz
             build/psl-fresh.tar.gz.sha256
             build/install.sh
-          body: |
-            Alpha build. Expect rough edges — see the README's Status section for
-            what is verified and what is not.
-
-            Install:
-            ```sh
-            curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v${{ steps.ver.outputs.version }}/install.sh | sh
-            ```
-
-            This is marked a pre-release, so `/releases/latest/` will not point at
-            it. Use the versioned URL above.
+          body_path: build/release-notes.md

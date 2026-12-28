@@ -10,8 +10,8 @@ a pre-release on GitHub.
 
 Alpha is accurate, not modest: the language server is verified over a raw LSP
 pipe but several features have never been exercised through the editor UI, and
-diagnostics do not refresh while editing. See the README's **Status** section
-for the per-item breakdown.
+diagnostics refresh only on save. See the README's **Status** section for the
+per-item breakdown.
 
 Because alpha releases are pre-releases, and GitHub's `/releases/latest/`
 shortcut skips pre-releases, the install URL must pin the version:
@@ -53,16 +53,28 @@ rest is mechanics.
    If upstream fixes their ESM specifiers, the script must stop being
    load-bearing.
 
-## Cutting an alpha release
+## Cutting a release
 
 The release is built by CI, not by hand:
 
-1. Bump `version` in `packages/psl/package.json`, `packages/mumps/package.json`
-   and `VERSION`.
-2. Tag and push: `git tag v0.1.0-alpha && git push origin v0.1.0-alpha`.
-3. The `release` workflow runs `npm ci`, repairs the ESM specifiers, runs the
-   smoke test, and assembles `psl-fresh.tar.gz` + `.sha256` + `install.sh` as
-   release assets, marked `prerelease: true`.
+1. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+2. The `release` workflow runs `npm ci`, repairs the ESM specifiers, runs the
+   smoke test, assembles `psl-fresh.tar.gz` + `.sha256` + `install.sh`, and
+   publishes them.
+
+**The version suffix decides whether the release is a pre-release.** A tag
+containing a `-` (`v0.2.0-alpha`, `v0.2.0-rc.1`) publishes as a GitHub
+pre-release, is hidden from `/releases/latest/`, and says so in its notes. A tag
+without one (`v0.2.0`) publishes as a stable release and becomes what
+`/releases/latest/` points at. Nothing else needs editing to change the kind —
+and nothing can accidentally publish a stable tag as an alpha.
+
+**No manifest versions need bumping by hand.** The assembler writes the tag
+derived version into `packages/psl/package.json`, `packages/mumps/package.json`
+and `lsp/package.json` in the staged tree, so the three copies cannot disagree
+with the tag or with `VERSION`. The source tree keeps its own development
+version; only the artifact is stamped. (Before this, a release cut without
+editing all three published a version nobody chose.)
 
 Never upload assets by hand; a hand-built tarball would not be the one the
 smoke test validated.
@@ -85,12 +97,13 @@ Leaving alpha is a decision, not a drift. It should happen when at least one of
 these is true:
 
 - Saving refreshes diagnostics, so the pack is usable for typed-then-check work
-  rather than open-then-restart. **This can no longer be blocked.** Fresh sends
-  no `didChange` (README, "Diagnostics refresh on save, not while typing"), so
-  the server watches the file and republishes when it is saved; what remains
-  is the unsaved buffer, which no server-side change can reach. Do not hold the
-  release waiting for live-buffer diagnostics — that needs a host fix, not a
-  release.
+  rather than open-then-restart. **Met, and it cannot regress.** The server
+  watches the file it was handed and republishes when it is saved, which covers
+  every Fresh version. Live-buffer diagnostics are not in our hands: they need
+  the client to send `didChange`, which it did not for full-sync servers until
+  **v0.5.13** (#3970). Name that version in the release notes rather than
+  holding the release for it — the README's "Diagnostics refresh" section has
+  the split, and `scripts/capture-lsp.sh` is how anyone re-checks it.
 - The grammar is good enough that someone other than the author would
   realistically daily-drive it.
 - The testing colleagues report it is stable enough to trust.

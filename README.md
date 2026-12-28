@@ -16,7 +16,9 @@ completely different, so they do not share a grammar. See
 The grammar is a port of the TextMate grammar from the
 [vscode-psl](https://github.com/ing-bank/vscode-psl) extension (MIT).
 
-**Tested against Fresh v0.5.11 on Linux/Wayland.**
+**Verified against Fresh v0.5.13 on Linux**, with the editor-UI rows in the
+Status table observed on v0.5.11. Live-buffer diagnostics need v0.5.13 or newer
+(upstream #3970) — [measured](#diagnostics-refresh-on-save-everywhere-while-typing-from-fresh-v0513).
 
 ---
 
@@ -349,8 +351,10 @@ schema. A full editor restart is required to pick up `lsp` changes.
 
 ## Status: verified vs. stubbed vs. unverified
 
-"Verified" means the behaviour was observed in a running Fresh v0.5.11 session
-or over a real LSP pipe on this machine.
+"Verified" means the behaviour was observed in a running Fresh session
+(v0.5.11 for the editor-UI rows, v0.5.13 for the diagnostics capture) or over a
+real LSP pipe. Where a claim depends on the client version, the version is
+named with it.
 
 ### Verified in the Fresh editor
 
@@ -369,34 +373,59 @@ or over a real LSP pipe on this machine.
 | **MUMPS grammar detects and highlights `.m`** | with the config override, the test file opens as `MUMPS`; `SET`/`WRITE`/`DO`/`QUIT`/`NEW`/`FOR`/`KILL` scoped as commands, `^TMP`/`^STRUTIL` as globals, `$HOROLOG` as intrinsic, strings and `!` format controls correct, `;` comments correct |
 | **MUMPS highlights `.mac` / `.int` without any override** | a `.mac` file opened as `MUMPS` from the pack alone — only `.m` needs the pin |
 
-### Diagnostics refresh on save, not while typing
+### Diagnostics refresh: on save everywhere, while typing from Fresh v0.5.13
 
-Fresh 0.5.11 sends `textDocument/didOpen` and then **no `didChange` at all**, so
-the server is never told that the buffer changed. Captured from the server's
-actual stdin during a live interactive edit:
+Whether the server is told about an edit at all is a property of the **client
+version**, and the client had a two-step regression:
 
-```
-textDocument/didOpen      1
-textDocument/didChange    0
-```
+- **#3715** correctly stopped sending *range* edits to a server that declares
+  `textDocumentSync.change: 1` (Full). This server declares exactly that,
+  because a range edit means "typed fragment" to a server that reads a change's
+  `text` as the whole document.
+- **#3970** was supposed to send such servers the whole-document replacement
+  instead. Until it landed they were sent **nothing**: captured from the
+  server's actual stdin on Fresh v0.5.11,
 
-The server therefore watches the file it was handed. When the bytes on disk
-change, it adopts them and republishes diagnostics — so **saving the file**
-refreshes them, with no server restart. What still does not refresh is the
-unsaved buffer: until Fresh sends `didChange`, half-typed code keeps showing the
-last saved state's problems.
+  ```
+  textDocument/didOpen      1
+  textDocument/didChange    0
+  ```
 
-Two bounds on that: a `stat` poll per open document (400 ms by default, not an
+  #3970 ships in **v0.5.13** (2026-12-18). The same capture on v0.5.13, typing
+  into a `.PROC` buffer, shows the fix doing exactly what it says:
+
+  ```
+  textDocument/didOpen      1
+  textDocument/didChange   27
+  textDocument/didSave      1
+  ```
+
+So on v0.5.13 and newer, diagnostics refresh while you type (debounced 200 ms).
+On v0.5.12 and older they refresh when the file is **saved**, because the server
+also watches the file it was handed and republishes when the bytes change. The
+save path stays useful on every version: it is the only thing that notices an
+edit made outside the editor, such as `git checkout`.
+
+The two bounds: a `stat` poll per open document (400 ms by default, not an
 inotify watch, because editors save by rename-and-replace), and one extra parse
-per save. Both are tunable, and `didChange` is still handled correctly for any
-client that sends it — debounced, so a burst of keystrokes costs one parse
-rather than one per character.
+per save. Both are tunable, and `didChange` is debounced, so a burst of
+keystrokes costs one parse rather than one per character.
 
 | Variable (server process) | Default | Effect |
 |---|---|---|
 | `PSL_FRESH_DIAGNOSTICS_DELAY` | `200` | Debounce after `didChange`, ms |
 | `PSL_FRESH_WATCH_INTERVAL` | `400` | How often an open file's mtime is polled, ms |
 | `PSL_FRESH_DISK_DELAY` | `150` | Settle time between noticing a change and reading it, ms |
+
+A claim about the client is only worth the capture behind it, so the tool that
+produced those numbers ships: `scripts/capture-lsp.sh` logs what the client
+sends and then runs the server. Point the `lsp` entry's `command` at it, with
+the server command as `args`, restart Fresh, type in a PSL buffer, then
+`grep -o '"method":"[^"]*"' /tmp/psl-lsp-input.log | sort | uniq -c`
+(`PSL_LSP_LOG` overrides the path). One caveat when reading it: the script's
+`tee` outlives the server if the server dies at startup, so a process list
+showing the wrapper is not evidence the server is alive — check for a `node`
+process, or count `didOpen` frames.
 
 ### Verified over a raw LSP pipe
 
