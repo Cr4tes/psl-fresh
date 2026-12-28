@@ -90,14 +90,23 @@ class PackStructureTest(unittest.TestCase):
             len(set(versions.values())), 1, f"pack versions disagree: {versions}"
         )
 
-    def test_alpha_is_marked_in_version_and_description(self):
+    def test_version_is_stable_and_description_carries_no_alpha_banner(self):
+        """The pack is out of alpha, and the version now decides the release kind.
+
+        A '-' suffix in the tag makes the release workflow publish a GitHub
+        pre-release, which `/releases/latest/` skips. So an alpha marker here is
+        not cosmetic prose: it silently changes what users can install by
+        `latest`.
+        """
         for pack in PACKS:
             with self.subTest(pack=pack):
                 m = load_manifest(pack)
-                self.assertIn("alpha", m["version"], "alpha releases carry it in the version")
-                self.assertTrue(
+                self.assertRegex(
+                    m["version"], r"^\d+\.\d+\.\d+$", "a stable version has no pre-release suffix"
+                )
+                self.assertFalse(
                     m["description"].upper().startswith("ALPHA"),
-                    "description must lead with ALPHA so it is visible where listed",
+                    "description still leads with ALPHA in a stable release",
                 )
 
     def test_grammar_file_exists_and_is_non_trivial(self):

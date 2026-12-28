@@ -202,7 +202,9 @@ curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/in
 
 > Alpha releases are marked as pre-releases on GitHub, and the
 > `/releases/latest/` shortcut deliberately skips pre-releases. So the URL above
-> pins the version; update it when a new alpha is cut. Once a stable release
+> pins the version; update it when a new release is cut. Once a stable release
+> exists, the `/releases/latest/download/install.sh` form works on its own — but
+> keep pinning in the docs, so a reader installs what the page documented.
 > exists, `/releases/latest/download/install.sh` will work instead.
 
 That downloads the release tarball, verifies its SHA-256, installs both packs
