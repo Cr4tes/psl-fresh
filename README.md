@@ -16,9 +16,9 @@ completely different, so they do not share a grammar. See
 The grammar is a port of the TextMate grammar from the
 [vscode-psl](https://github.com/ing-bank/vscode-psl) extension (MIT).
 
-**Verified on Fresh v0.5.11 on Linux/Wayland.** Anything that depends on the
-client sending edits — live-buffer diagnostics — needs v0.5.13 or newer
-(upstream #3970); see [Diagnostics refresh](#diagnostics-refresh-on-save-everywhere-while-typing-from-fresh-v0513).
+**Verified against Fresh v0.5.13 on Linux**, with the editor-UI rows in the
+Status table observed on v0.5.11. Live-buffer diagnostics need v0.5.13 or newer
+(upstream #3970) — [measured](#diagnostics-refresh-on-save-everywhere-while-typing-from-fresh-v0513).
 
 ---
 
@@ -351,9 +351,10 @@ schema. A full editor restart is required to pick up `lsp` changes.
 
 ## Status: verified vs. stubbed vs. unverified
 
-"Verified" means the behaviour was observed in a running Fresh v0.5.11 session
-or over a real LSP pipe on this machine. Where a claim depends on the client
-version, the version is named with it.
+"Verified" means the behaviour was observed in a running Fresh session
+(v0.5.11 for the editor-UI rows, v0.5.13 for the diagnostics capture) or over a
+real LSP pipe. Where a claim depends on the client version, the version is
+named with it.
 
 ### Verified in the Fresh editor
 
@@ -390,7 +391,14 @@ version**, and the client had a two-step regression:
   textDocument/didChange    0
   ```
 
-  #3970 ships in **v0.5.13** (2026-12-18).
+  #3970 ships in **v0.5.13** (2026-12-18). The same capture on v0.5.13, typing
+  into a `.PROC` buffer, shows the fix doing exactly what it says:
+
+  ```
+  textDocument/didOpen      1
+  textDocument/didChange   27
+  textDocument/didSave      1
+  ```
 
 So on v0.5.13 and newer, diagnostics refresh while you type (debounced 200 ms).
 On v0.5.12 and older they refresh when the file is **saved**, because the server
@@ -410,12 +418,14 @@ keystrokes costs one parse rather than one per character.
 | `PSL_FRESH_DISK_DELAY` | `150` | Settle time between noticing a change and reading it, ms |
 
 A claim about the client is only worth the capture behind it, so the tool that
-produced the one above ships: `scripts/capture-lsp.sh` logs what the client
-sends and then runs the server. Point the `lsp` entry's `command` at it with the
-server command as `args`, edit and save a file, then
-`grep -c 'textDocument/didChange' /tmp/psl-lsp-input.log` (`PSL_LSP_LOG`
-overrides the path). Running it is how the sentence above about v0.5.13 stops
-being a reading of their source and becomes a measurement of your build.
+produced those numbers ships: `scripts/capture-lsp.sh` logs what the client
+sends and then runs the server. Point the `lsp` entry's `command` at it, with
+the server command as `args`, restart Fresh, type in a PSL buffer, then
+`grep -o '"method":"[^"]*"' /tmp/psl-lsp-input.log | sort | uniq -c`
+(`PSL_LSP_LOG` overrides the path). One caveat when reading it: the script's
+`tee` outlives the server if the server dies at startup, so a process list
+showing the wrapper is not evidence the server is alive — check for a `node`
+process, or count `didOpen` frames.
 
 ### Verified over a raw LSP pipe
 
