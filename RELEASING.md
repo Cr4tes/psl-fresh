@@ -12,7 +12,7 @@ What that promise covers is stated in the README's **Status** section, per item,
 including which Fresh version each behaviour was verified against. Nothing there
 is claimed without having been run.
 
-Once `v0.2.0` is tagged, the pinned form is:
+The pinned form is:
 
 ```sh
 curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.2.0/install.sh | sh
@@ -127,11 +127,9 @@ Already done:
 
 Still open at the time of writing:
 
-1. **Tag `v0.2.0`** and write the release note in the three-section format
-   above. Until that tag exists, the pinned install URLs still name
-   `v0.1.0-alpha`.
-2. **After the tag**, update the pinned install URLs in `README.md`,
-   `RELEASING.md` and the header comment of `install.sh` to `v0.2.0`.
-3. **Prove branch protection blocks a merge.** `ci-required` is the single
-   required context, but `enforce_admins` is off, so an admin can bypass it and
-   the guard has never been observed refusing anything.
+1. **Prove branch protection blocks a merge.** `ci-required` is the single
+   required context, but `enforce_admins` is off and no pull request is
+   required, so an admin can push to `main` without it and the guard has never
+   been observed refusing anything.
+2. **A release note in the three-section format** for each tag, written at tag
+   time — `v0.2.0` shipped with the composed body only.

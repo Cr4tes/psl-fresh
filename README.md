@@ -197,7 +197,7 @@ The `grammar` value is the grammar's `name:` field, **not** the package id.
 ### Quick install (recommended)
 
 ```sh
-curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/install.sh | sh
+curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.2.0/install.sh | sh
 ```
 
 > Alpha releases are marked as pre-releases on GitHub, and the
