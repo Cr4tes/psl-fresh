@@ -1,7 +1,7 @@
 # Contributing
 
-Thanks for helping. This project is in **alpha** and public specifically so that
-people can test it and report what breaks — see the README's
+Thanks for helping. This project is public so that people can test it and report
+what breaks — see the README's
 [Status](README.md#status-verified-vs-stubbed-vs-unverified) section for what is
 verified and what is not.
 
@@ -195,14 +195,15 @@ The most useful report includes:
 
 Two known behaviours are worth checking before you file:
 
-- **Diagnostics do not refresh while editing.** You have to reopen the file or
-  restart `psl-lsp`. This is documented and is the strongest blocker on leaving
-  alpha.
+- **Diagnostics refresh on save on Fresh 0.5.12 and older, and while typing from
+  0.5.13.** If they look stale, check `fresh --version` before filing, and note
+  that `scripts/capture-lsp.sh` shows whether the client is sending edits at all
+  (README, "Diagnostics refresh").
 - **`.m` collides with Objective-C.** The extension needs a config override,
   documented in the README. Without it, a `.m` file may not open as MUMPS.
 
 ## Thank you
 
-Alpha exists to find the rough edges that testing in the author's environment
-never surfaces. If something here is wrong or unclear, that is useful
-information — say so.
+Public testing exists to find the rough edges that testing in the author's own
+environment never surfaces. If something here is wrong or unclear, that is
+useful information — say so.

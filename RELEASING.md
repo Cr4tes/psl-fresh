@@ -1,23 +1,21 @@
 # Release strategy
 
-How this project versions, tags, and eventually graduates out of alpha.
+How this project versions, tags, and releases.
 
-## Current state (alpha)
+## Current state
 
-The repository is **public** and the project is in **alpha**, shared so that
-colleagues can test it. The first release is tagged `v0.1.0-alpha` and marked as
-a pre-release on GitHub.
+The repository is **public**, and the project is past its first alpha: `0.2.0`
+is the first release intended to be supported rather than merely previewed.
+The alpha series (`v0.1.0-alpha`) stays published and marked as a pre-release.
 
-Alpha is accurate, not modest: the language server is verified over a raw LSP
-pipe but several features have never been exercised through the editor UI, and
-diagnostics refresh only on save. See the README's **Status** section for the
-per-item breakdown.
+What that promise covers is stated in the README's **Status** section, per item,
+including which Fresh version each behaviour was verified against. Nothing there
+is claimed without having been run.
 
-Because alpha releases are pre-releases, and GitHub's `/releases/latest/`
-shortcut skips pre-releases, the install URL must pin the version:
+Once `v0.2.0` is tagged, the pinned form is:
 
 ```sh
-curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/install.sh | sh
+curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.2.0/install.sh | sh
 ```
 
 ## Versioning
@@ -91,10 +89,11 @@ The third section is the one people skip. Keep it. A user who finds an untested
 path was labelled is not surprised; one who finds it undocumented stops trusting
 the rest.
 
-## Graduating from alpha
+## Graduating from alpha — decided
 
-Leaving alpha is a decision, not a drift. It should happen when at least one of
-these is true:
+Leaving alpha was a decision, not a drift, and it has been taken. The gates below
+are recorded because they are what "supported" means for this project; a future
+pre-release should meet them before any release is called stable again.
 
 - Saving refreshes diagnostics, so the pack is usable for typed-then-check work
   rather than open-then-restart. **Met, and it cannot regress.** The server
@@ -110,7 +109,7 @@ these is true:
 
 ## Public-release checklist
 
-Already done for the alpha:
+Already done:
 
 - Secrets scan over the whole tree, including docs and test fixtures.
 - Licence compatibility confirmed, and the bundled third-party tree audited:
@@ -120,11 +119,19 @@ Already done for the alpha:
   commit conventions, and that documentation claims must be verified.
 - Dependabot configured (`.github/dependabot.yml`) for npm in `/lsp` and GitHub
   Actions, with `minimatch` ignored and the reason documented in the README.
-- Repository is public; `v0.1.0-alpha` tagged as a pre-release.
+- Repository is public; `v0.1.0-alpha` tagged as a pre-release, `0.2.0` as the
+  first stable one.
+- The release workflow derives the pre-release flag from the version suffix and
+  stamps the tag version into every shipped manifest, so a release cannot
+  disagree with its own tag.
 
-Still open before a stable release:
+Still open at the time of writing:
 
-1. **Confirm the README's Status table still matches reality**, then drop the
-   alpha banner.
-2. **Tag `v1.0.0`** and write the release note with the three-section format
-   above, marking it stable.
+1. **Tag `v0.2.0`** and write the release note in the three-section format
+   above. Until that tag exists, the pinned install URLs still name
+   `v0.1.0-alpha`.
+2. **After the tag**, update the pinned install URLs in `README.md`,
+   `RELEASING.md` and the header comment of `install.sh` to `v0.2.0`.
+3. **Prove branch protection blocks a merge.** `ci-required` is the single
+   required context, but `enforce_admins` is off, so an admin can bypass it and
+   the guard has never been observed refusing anything.
