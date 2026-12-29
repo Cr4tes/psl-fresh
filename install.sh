@@ -4,7 +4,7 @@
 # Installs PSL and MUMPS language packs for the Fresh editor, plus the optional
 # PSL language server.
 #
-#   curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.1.0-alpha/install.sh | sh
+#   curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.2.0/install.sh | sh
 #
 # The version defaults to "latest" in the repo, but the release workflow
 # stamps the real version into the copy it publishes. That is required here:
