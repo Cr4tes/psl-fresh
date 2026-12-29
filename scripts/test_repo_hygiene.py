@@ -104,8 +104,35 @@ class RepoHygieneTest(unittest.TestCase):
             proc.returncode, 0, "lsp/package-lock.json is gitignored; npm ci cannot work in CI"
         )
 
-    def test_no_advertised_latest_download_url(self):
-        """A prerelease-only repo 404s on /releases/latest/."""
+    def test_latest_install_url_is_never_the_only_command(self):
+        """`latest` may be offered, but only after a pinned URL — never alone.
+
+        Before the first stable release, `/releases/latest/` 404s, so advertising
+        it was a bug in itself. It works now, and a reader may reasonably want
+        it; but the page must still say which version it describes, and the
+        reproducible command has to come first. `/releases/latest/` also skips
+        pre-releases, so it is not a substitute for pinning during a preview.
+        """
+        readme = read("README.md")
+        pinned = re.search(
+            r"^\s*curl [^\n]*releases/download/v\d+\.\d+\.\d+/install\.sh", readme, re.M
+        )
+        self.assertIsNotNone(pinned, "README has no pinned install command")
+
+        latest = re.search(
+            r"^\s*curl [^\n]*releases/latest/download/install\.sh", readme, re.M
+        )
+        if latest:
+            self.assertLess(
+                pinned.start(),
+                latest.start(),
+                "the pinned command must come before `latest`; a reader should meet "
+                "the version this page documents first",
+            )
+            self.assertIn("PSL_FRESH_VERSION", readme, "no way documented to pin by hand")
+
+        # Elsewhere — scripts, workflows, other docs — an advertised `latest`
+        # command has no pinned companion, so keep those out entirely.
         offenders = []
         for dirpath, dirnames, filenames in os.walk(ROOT):
             dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", "build"}]
@@ -113,6 +140,8 @@ class RepoHygieneTest(unittest.TestCase):
                 if not name.endswith((".md", ".sh", ".yml", ".yaml")):
                     continue
                 path = os.path.join(dirpath, name)
+                if os.path.relpath(path, ROOT) == "README.md":
+                    continue
                 try:
                     with open(path, encoding="utf-8") as fh:
                         text = fh.read()
@@ -125,7 +154,7 @@ class RepoHygieneTest(unittest.TestCase):
                     if "curl" in line or "wget" in line:
                         offenders.append(f"{os.path.relpath(path, ROOT)}: {line.strip()}")
         self.assertEqual(
-            offenders, [], "these advertise a URL that a prerelease repo cannot serve"
+            offenders, [], "only README may offer `latest`, and only after a pinned URL"
         )
 
     def test_release_assets_match_installer_expectations(self):

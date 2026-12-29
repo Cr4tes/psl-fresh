@@ -12,6 +12,12 @@ What that promise covers is stated in the README's **Status** section, per item,
 including which Fresh version each behaviour was verified against. Nothing there
 is claimed without having been run.
 
+`/releases/latest/download/install.sh` resolves now that a stable release exists,
+and the README offers it as a second, clearly-labelled option. The invariant the
+hygiene suite enforces is that `latest` is never the *only* command: the page
+must first name the version it documents, or a reader cannot tell what they will
+end up with.
+
 The pinned form is:
 
 ```sh

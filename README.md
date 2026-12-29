@@ -200,12 +200,20 @@ The `grammar` value is the grammar's `name:` field, **not** the package id.
 curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/download/v0.2.0/install.sh | sh
 ```
 
-> Alpha releases are marked as pre-releases on GitHub, and the
-> `/releases/latest/` shortcut deliberately skips pre-releases. So the URL above
-> pins the version; update it when a new release is cut. Once a stable release
-> exists, the `/releases/latest/download/install.sh` form works on its own — but
-> keep pinning in the docs, so a reader installs what the page documented.
-> exists, `/releases/latest/download/install.sh` will work instead.
+That pins `v0.2.0`, so you get exactly what this page describes. To take
+whatever the newest **stable** release is instead:
+
+```sh
+curl -fsSL https://github.com/Cr4tes/psl-fresh/releases/latest/download/install.sh | sh
+```
+
+`/releases/latest/` skips pre-releases, so the second form never hands you an
+alpha — but it also means the page cannot tell you which version you will get,
+which is why the pinned form comes first and the pin is what the README
+otherwise documents. To pin a different version by hand, set
+`PSL_FRESH_VERSION=<version>` (see the table below). The installer published
+with a release is stamped to that release, so the URL you fetch decides the
+version, not the script.
 
 That downloads the release tarball, verifies its SHA-256, installs both packs
 into `~/.config/fresh/languages/packages/`, and merges the required `languages`
